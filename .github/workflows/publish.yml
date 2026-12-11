@@ -1,0 +1,24 @@
+# Publishes to PyPI with Trusted Publishing (no API token) when a GitHub release is published.
+name: publish
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: npm ci --prefix tests --ignore-scripts
+      - run: uv run pytest -q
+      - run: uv build
+      - uses: pypa/gh-action-pypi-publish@v1.14.3

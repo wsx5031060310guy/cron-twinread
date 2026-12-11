@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cron-twinread"
+version = "0.1.0"
+description = "Ask croniter, APScheduler, Celery, cron-parser, croner and node cron when one cron expression runs next, and list where they disagree"
+readme = "README.md"
+keywords = ["cron", "crontab", "scheduler", "celery", "apscheduler", "croniter", "agent-skills"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Environment :: Console",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Systems Administration",
+]
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = ["croniter>=2", "APScheduler>=3.10,<4", "celery>=5.3"]
+
+[project.urls]
+Homepage = "https://github.com/wsx5031060310guy/cron-twinread"
+Issues = "https://github.com/wsx5031060310guy/cron-twinread/issues"
+
+[project.scripts]
+cron-twinread = "cron_twinread.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.uv]
+constraint-dependencies = ["croniter==7.0.0", "APScheduler==3.11.3", "celery==5.7.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+cron_twinread = ["*.js"]

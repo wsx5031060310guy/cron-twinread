@@ -1,0 +1,54 @@
+from datetime import datetime, timezone
+from cron_twinread.compare import compare_expression
+
+
+def dt(value):
+    return datetime.fromisoformat(value.replace('Z', '+00:00'))
+
+
+def reading(*runs):
+    return {'status': 'ok', 'runs': [dt(run) for run in runs]}
+
+
+def test_group_order_and_fewer_runs():
+    a = reading('2026-12-07T00:00:00Z', '2026-12-14T00:00:00Z', '2026-12-21T00:00:00Z')
+    b = reading('2027-02-01T00:00:00Z', '2027-03-01T00:00:00Z')
+    data = {'cron': a, 'celery': b, 'croner': a, 'apscheduler': b, 'cron-parser': a, 'croniter': a}
+    report = compare_expression('0 0 1 * MON', data, dt('2026-12-01T00:00:00Z'), 'UTC')
+    assert report['status'] == 'differ'
+    assert [g['libraries'] for g in report['groups']] == [['croniter', 'cron-parser', 'croner', 'cron'], ['apscheduler', 'celery']]
+    assert report['groups'][1]['kind'] == 'fewer_runs'
+    assert report['groups'][1]['first_diff'] == {'index': 0, 'a': '2026-12-07T00:00:00+00:00', 'x': '2027-02-01T00:00:00+00:00'}
+    assert report['notes'][0]['code'] == 'day_fields_both_set'
+
+
+def test_all_kinds():
+    base = dt('2026-01-01T00:00:00Z')
+    examples = [
+        (reading('2026-01-01T01:00:00Z'), {'status': 'rejects', 'error': 'bad'}, 'rejects'),
+        ({'status': 'rejects', 'error': 'first'}, reading('2026-01-01T01:00:00Z'), 'accepts'),
+        (reading('2026-01-01T01:00:00Z'), reading(), 'never_runs'),
+        (reading(), reading('2026-01-01T01:00:00Z'), 'runs_anyway'),
+        (reading('2027-03-14T06:30:00Z'), reading('2027-03-14T07:30:00Z'), 'dst'),
+        (reading('2026-01-01T01:00:00Z', '2026-01-01T02:00:00Z'), reading('2026-01-01T02:00:00Z'), 'fewer_runs'),
+        (reading('2026-01-01T02:00:00Z'), reading('2026-01-01T01:00:00Z', '2026-01-01T02:00:00Z'), 'more_runs'),
+        (reading('2026-01-01T01:00:00Z', '2026-01-01T03:00:00Z'), reading('2026-01-01T02:00:00Z', '2026-01-01T03:00:00Z'), 'different_times'),
+    ]
+    for a, x, kind in examples:
+        report = compare_expression('* * * * *', {'croniter': a, 'apscheduler': a, 'celery': x}, base, 'America/New_York')
+        assert report['groups'][1]['kind'] == kind
+
+
+def test_same_rejections_and_first_diff_after_four_runs():
+    reject = {'status': 'rejects', 'error': 'one'}
+    report = compare_expression('@reboot', {'croniter': reject, 'celery': {'status': 'rejects', 'error': 'two'}}, dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert report['status'] == 'same'
+    common = [f'2026-01-0{i}T00:00:00Z' for i in range(1, 6)]
+    report = compare_expression('0 9 * * 1-5', {'croniter': reading(*common), 'apscheduler': reading(*common[:4], '2026-01-06T00:00:00Z'), 'celery': reading(*common)}, dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert report['groups'][1]['first_diff']['index'] == 4
+
+
+def test_notes():
+    for expr, code in [('0 0 * * 7', 'numeric_weekday'), ('0 0 * * * 1', 'six_fields'), ('@daily', 'alias'), ('0 0 L * *', 'extended_syntax')]:
+        report = compare_expression(expr, {'croniter': reading(), 'celery': {'status': 'rejects', 'error': 'bad'}}, dt('2026-01-01T00:00:00Z'), 'UTC')
+        assert code in [n['code'] for n in report['notes']]

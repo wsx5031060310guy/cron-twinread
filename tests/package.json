@@ -1,0 +1,10 @@
+{
+  "name": "cron-twinread-tests",
+  "private": true,
+  "description": "Pins the Node cron libraries the integration tests compare against.",
+  "dependencies": {
+    "cron": "4.4.2",
+    "cron-parser": "5.10.7",
+    "croner": "11.1.0"
+  }
+}

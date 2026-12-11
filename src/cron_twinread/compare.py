@@ -1,0 +1,113 @@
+"""Group scheduler readings and explain differences."""
+import re
+from datetime import timedelta
+from zoneinfo import ZoneInfo
+
+from .libs import LIBRARIES
+
+KIND_TEXT = {
+    'rejects': 'rejects the expression',
+    'accepts': 'accepts it where A rejects',
+    'never_runs': 'accepted, but never runs',
+    'runs_anyway': 'runs where A never runs',
+    'dst': 'differs around a DST change',
+    'fewer_runs': 'skips runs A has',
+    'more_runs': 'runs at times A does not',
+    'different_times': 'runs at different times',
+}
+NOTE_TEXT = {
+    'day_fields_both_set': 'day-of-month and day-of-week are both restricted: classic cron runs when either matches, some libraries need both',
+    'numeric_weekday': 'day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7',
+    'six_fields': 'six fields: libraries disagree on whether the extra field is seconds first, seconds last, or an error',
+    'alias': '@ aliases are not supported everywhere',
+    'extended_syntax': 'L, W, # and ? are extensions; not every library accepts them',
+}
+
+
+def _iso(value, zone):
+    return value.astimezone(zone).isoformat() if value is not None else None
+
+
+def _first_diff(a, x, zone):
+    if not a or not x:
+        return None
+    for i in range(max(len(a), len(x))):
+        av = a[i] if i < len(a) else None
+        xv = x[i] if i < len(x) else None
+        if av != xv:
+            return {'index': i, 'a': _iso(av, zone), 'x': _iso(xv, zone)}
+    return None
+
+
+def _near_dst(value, zone):
+    if value is None:
+        return False
+    delta = timedelta(hours=26)
+    return (value - delta).astimezone(zone).utcoffset() != (value + delta).astimezone(zone).utcoffset()
+
+
+def _kind(a, x, first, start, zone):
+    if x is None:
+        return 'rejects'
+    if a is None:
+        return 'accepts' if x else 'never_runs'
+    if not x:
+        return 'never_runs'
+    if not a:
+        return 'runs_anyway'
+    if first and (_near_dst(a[first['index']] if first['index'] < len(a) else None, zone)
+                  or _near_dst(x[first['index']] if first['index'] < len(x) else None, zone)):
+        return 'dst'
+    end = min(a[-1], x[-1])
+    aa = {t for t in a if start < t <= end}
+    xx = {t for t in x if start < t <= end}
+    if xx < aa:
+        return 'fewer_runs'
+    if aa < xx:
+        return 'more_runs'
+    return 'different_times'
+
+
+def _notes(expr):
+    fields = expr.split()
+    codes = []
+    if len(fields) == 5:
+        if fields[2] not in ('*', '?') and fields[4] not in ('*', '?'):
+            codes.append('day_fields_both_set')
+        if re.search(r'\d', fields[4]):
+            codes.append('numeric_weekday')
+    if len(fields) == 6:
+        codes.append('six_fields')
+    if expr.lstrip().startswith('@'):
+        codes.append('alias')
+    if len(fields) == 5 and (re.search(r'[LW?]', fields[2], re.I) or re.search(r'[L#?]', fields[4], re.I)):
+        codes.append('extended_syntax')
+    return [{'code': code, 'text': NOTE_TEXT[code]} for code in codes]
+
+
+def compare_expression(expr, readings, start, tz):
+    zone = ZoneInfo(tz)
+    buckets = {}
+    for name in LIBRARIES:
+        if name not in readings:
+            continue
+        reading = readings[name]
+        runs = None if reading['status'] == 'rejects' else tuple(reading['runs'])
+        key = ('rejects',) if runs is None else ('ok', runs)
+        if key not in buckets:
+            buckets[key] = {'libraries': [], 'raw': runs, 'errors': {}}
+        buckets[key]['libraries'].append(name)
+        if runs is None:
+            buckets[key]['errors'][name] = reading['error']
+    ordered = sorted(buckets.values(), key=lambda b: (-len(b['libraries']), LIBRARIES.index(b['libraries'][0])))
+    groups = []
+    for index, bucket in enumerate(ordered):
+        runs = bucket['raw']
+        first = None if index == 0 else _first_diff(ordered[0]['raw'], runs, zone)
+        kind = None if index == 0 else _kind(ordered[0]['raw'], runs, first, start, zone)
+        groups.append({'label': chr(65 + index), 'libraries': bucket['libraries'],
+                       'kind': kind, 'kind_text': KIND_TEXT[kind] if kind else None,
+                       'runs': None if runs is None else [_iso(t, zone) for t in runs],
+                       'errors': bucket['errors'], 'first_diff': first})
+    status = 'same' if len(groups) <= 1 else 'differ'
+    return {'expr': expr, 'status': status, 'notes': _notes(expr) if status == 'differ' else [], 'groups': groups}
