@@ -52,3 +52,47 @@ def test_notes():
     for expr, code in [('0 0 * * 7', 'numeric_weekday'), ('0 0 * * * 1', 'six_fields'), ('@daily', 'alias'), ('0 0 L * *', 'extended_syntax')]:
         report = compare_expression(expr, {'croniter': reading(), 'celery': {'status': 'rejects', 'error': 'bad'}}, dt('2026-01-01T00:00:00Z'), 'UTC')
         assert code in [n['code'] for n in report['notes']]
+
+
+def test_first_diff_reports_extra_run_after_matching_prefix():
+    common = ['2026-01-01T01:00:00Z', '2026-01-01T02:00:00Z']
+    report = compare_expression('* * * * *', {
+        'croniter': reading(*common),
+        'apscheduler': reading(*common, '2026-01-01T03:00:00Z'),
+    }, dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert report['groups'][1]['first_diff'] == {
+        'index': 2, 'a': None, 'x': '2026-01-01T03:00:00+00:00',
+    }
+
+
+def test_extra_run_is_not_classified_as_fewer_runs():
+    common = ['2026-01-01T01:00:00Z', '2026-01-01T02:00:00Z']
+    report = compare_expression('* * * * *', {
+        'croniter': reading(*common),
+        'apscheduler': reading(*common, '2026-01-01T03:00:00Z'),
+    }, dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert report['groups'][1]['kind'] != 'fewer_runs'
+
+
+def test_run_at_start_does_not_count_toward_fewer_runs():
+    report = compare_expression('* * * * *', {
+        'croniter': reading('2026-01-01T00:00:00Z', '2026-01-01T01:00:00Z', '2026-01-01T02:00:00Z'),
+        'apscheduler': reading('2026-01-01T01:00:00Z', '2026-01-01T02:00:00Z'),
+    }, dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert report['groups'][1]['kind'] != 'fewer_runs'
+
+
+def test_alias_note_ignores_leading_whitespace():
+    report = compare_expression('  @daily', {
+        'croniter': reading('2026-01-02T00:00:00Z'),
+        'celery': {'status': 'rejects', 'error': 'bad'},
+    }, dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert 'alias' in [note['code'] for note in report['notes']]
+
+
+def test_extended_syntax_note_ignores_case():
+    report = compare_expression('0 0 1w * *', {
+        'croniter': reading('2026-01-02T00:00:00Z'),
+        'celery': {'status': 'rejects', 'error': 'bad'},
+    }, dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert 'extended_syntax' in [note['code'] for note in report['notes']]

@@ -1,11 +1,11 @@
 import json
-import os
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 import pytest
 
 from cron_twinread.libs import run_libraries, LIBRARIES
+from conftest import skip_or_fail
 
 DATA = json.loads((Path(__file__).parent / 'expected.json').read_text())
 
@@ -16,9 +16,7 @@ def test_expected_reading(case, library):
     result = run_libraries([case['expr']], start, case.get('tz', 'UTC'), 5, [library], Path(__file__).parent)[library]
     if result['status'] == 'skipped':
         # CI installs every library, so a skip there means the adapter broke.
-        if os.environ.get('CI'):
-            pytest.fail(result['reason'])
-        pytest.skip(result['reason'])
+        skip_or_fail(result['reason'])
     reading = result['results'][0]
     expected = case['expect'][library]
     if 'rejects' in expected:
@@ -60,7 +58,11 @@ def test_leap_day_search_horizon_matches_across_runtimes():
     start = datetime.fromisoformat('2024-02-29T00:00:00+00:00')
     readings = run_libraries(['0 0 1 3 *'], start, 'UTC', 20, search_path=Path(__file__).parent)
     expected = [datetime(year, 3, 1, tzinfo=timezone.utc) for year in range(2024, 2029)]
-    for library in LIBRARIES:
+    for library in LIBRARIES[:3]:
+        assert readings[library]['status'] == 'ok'
+        assert readings[library]['results'][0]['runs'] == expected
+    skip_if_node_libraries_missing(readings)
+    for library in LIBRARIES[3:]:
         assert readings[library]['status'] == 'ok'
         assert readings[library]['results'][0]['runs'] == expected
 
@@ -69,6 +71,15 @@ def test_celery_respects_cutoff_between_whole_minutes():
     # Cutoff is 2031-12-01T00:00:30Z; the 00:01 run that day is past it for every library.
     start = datetime.fromisoformat('2026-12-01T00:00:30+00:00')
     readings = run_libraries(['1 0 1 12 *'], start, 'UTC', 20, search_path=Path(__file__).parent)
-    runs = {name: readings[name]['results'][0]['runs'] for name in LIBRARIES}
+    runs = {name: readings[name]['results'][0]['runs'] for name in LIBRARIES[:3]}
     assert runs['celery'][-1] == datetime(2030, 12, 1, 0, 1, tzinfo=timezone.utc)
     assert all(value == runs['croniter'] for value in runs.values())
+    skip_if_node_libraries_missing(readings)
+    runs.update({name: readings[name]['results'][0]['runs'] for name in LIBRARIES[3:]})
+    assert all(value == runs['croniter'] for value in runs.values())
+
+
+def skip_if_node_libraries_missing(readings):
+    for library in LIBRARIES[3:]:
+        if readings[library]['status'] == 'skipped':
+            skip_or_fail(f"{library}: {readings[library]['reason']}")

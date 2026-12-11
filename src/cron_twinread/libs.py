@@ -25,12 +25,17 @@ def install_js():
     # stderr only: stdout may carry the --json report.
     print(' '.join(command), file=sys.stderr)
     if not shutil.which('npm'):
-        print('npm not found', file=sys.stderr)
+        print('cron-twinread: error: --install-js failed: npm not found', file=sys.stderr)
         return False
     try:
-        return subprocess.run(command, stdout=sys.stderr, timeout=120, check=False).returncode == 0
+        result = subprocess.run(command, stdout=sys.stderr, timeout=120, check=False)
+        if result.returncode:
+            print(f'cron-twinread: error: --install-js failed: npm exited with status {result.returncode}',
+                  file=sys.stderr)
+            return False
+        return True
     except (OSError, subprocess.TimeoutExpired) as exc:
-        print(_error(exc), file=sys.stderr)
+        print(f'cron-twinread: error: --install-js failed: {_error(exc)}', file=sys.stderr)
         return False
 
 
@@ -125,7 +130,7 @@ def run_libraries(expressions, start, tz, count, selected=None, search_path=None
             library_version = version(package)
             __import__('apscheduler' if name == 'apscheduler' else name)
         except ImportError as exc:
-            results[name] = {'status': 'skipped', 'reason': _error(exc), 'version': None}
+            results[name] = {'status': 'skipped', 'reason': f'import failed: {_error(exc)}', 'version': None}
             continue
         readings = []
         for expr in expressions:

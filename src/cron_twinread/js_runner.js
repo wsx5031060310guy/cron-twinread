@@ -27,6 +27,10 @@ for (const name of request.libraries) {
     if (parent === directory) throw new Error(`package metadata missing: ${name}`);
     directory = parent;
   }
+  if (name === 'cron-parser' && !/^5\./.test(pkg.version || '')) {
+    output[name] = {status: 'skipped', reason: `unsupported cron-parser ${pkg.version || 'unknown'} (requires 5.x)`};
+    continue;
+  }
   const module = require(resolved);
   const results = [];
   for (const expr of request.expressions) {
@@ -47,7 +51,12 @@ for (const name of request.libraries) {
         let current = new Date(request.start);
         dates = [];
         for (let i = 0; i < request.count; i++) {
-          current = cronTime.getNextDateFrom(current, request.tz).toJSDate();
+          try {
+            current = cronTime.getNextDateFrom(current, request.tz).toJSDate();
+          } catch (error) {
+            if (dates.length && String(error.message || error).includes('No execution date was found in the next 8 years.')) break;
+            throw error;
+          }
           if (current.getTime() > limit) break;
           dates.push(current.getTime());
         }

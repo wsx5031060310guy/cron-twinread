@@ -149,7 +149,7 @@ SAME  0 9 * * MON-FRI
 - 每組最多列前 3 次，還有更多就加 `, ...`；空清單印 `(no runs)`。
 - 有 `first_diff` 的組，在時間那行下面加一行 `first differs at run N: A has <a>, this has <x>`（N 是索引加 1；`null` 印成 `nothing`）。這行一定要印，因為差異常常在第 3 次之後才出現：實測 `0 9 * * 1-5` 在 APScheduler 前 4 次都和其他函式庫一樣，第 5 次才變成星期六。
 - 拒絕的組不列時間，改成每個函式庫一行：`     <名稱>: <error>`。
-- `skipped:` 那行格式是 `名稱 (reason)`，用逗號分隔；沒有就印 `none`。
+- `skipped:` 把相同 reason 的名稱用逗號合併，再以 `名稱 — reason` 顯示；不同 reason 用分號分隔。未安裝 Node 函式庫時簡寫成 `cron-parser, croner, cron — not installed; run: cron-twinread --install-js`，不重複安裝提示；沒有略過項目就印 `none`。JSON 的 reason 保留完整原文。
 - 運算式在 `DIFF`／`SAME` 後原樣印出。
 
 ### JSON（`--json`）

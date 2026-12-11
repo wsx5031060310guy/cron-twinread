@@ -6,6 +6,8 @@ The same cron expression can mean different things to different scheduler librar
 $ uvx cron-twinread '0 0 1 * MON'
 ```
 
+Python 3.11 or newer is required. On a first run without the Node libraries, this compares only croniter, APScheduler and Celery; the A/B groups for the first example are reversed from the six-library output below. Run `uvx cron-twinread --install-js` first to include the three Node libraries.
+
 ## What it finds
 
 Measured with croniter 7.0.0, APScheduler 3.11.3, Celery 5.7.0, cron-parser 5.10.7, croner 11.1.0 and cron 4.4.2 (the cases are in [`tests/expected.json`](tests/expected.json)):
@@ -25,11 +27,11 @@ Airflow uses croniter for its cron schedules, and BullMQ uses cron-parser for it
 
 ## Examples
 
-Real output, from a directory where the Node libraries are installed:
+Real output, from a directory where the Node libraries are installed (or after `cron-twinread --install-js` in a directory outside a project with its own Node libraries). Each example finds a difference and exits with code 1; that is an expected comparison result. A shell script using `set -e`, or a CI job, must handle that exit code if differences are expected.
 
 ```console
 $ cron-twinread '0 0 1 * MON' --from 2026-12-01T00:00:00Z
-cron-twinread 0.1.0  from Tue 2026-12-01 00:00 UTC  5 runs each
+cron-twinread 0.2.0  from Tue 2026-12-01 00:00 UTC  5 runs each
 read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
 
@@ -48,7 +50,7 @@ The first three runs can match, so each group also shows where it first differs 
 
 ```console
 $ cron-twinread '0 9 * * 1-5' --from 2026-12-01T00:00:00Z
-cron-twinread 0.1.0  from Tue 2026-12-01 00:00 UTC  5 runs each
+cron-twinread 0.2.0  from Tue 2026-12-01 00:00 UTC  5 runs each
 read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
 
@@ -65,7 +67,7 @@ DIFF  0 9 * * 1-5  2 different readings
 
 ```console
 $ cron-twinread '30 2 * * *' --tz America/New_York --from 2027-03-13T00:00:00-05:00
-cron-twinread 0.1.0  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each
+cron-twinread 0.2.0  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each
 read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
 
@@ -81,26 +83,51 @@ DIFF  30 2 * * *  2 different readings
 
 ## Install
 
+Requires Python 3.11 or newer. Comparing the Node libraries also requires Node.js 18 or newer. `--install-js` requires npm and network access; the Python-only comparison does not. If `uv tool install` warns that its bin directory is not on `PATH`, run `uv tool update-shell` and start a new shell.
+
 ```console
 $ uv tool install cron-twinread      # or: pip install cron-twinread, or run with uvx
 $ cron-twinread --install-js         # optional, once: adds the Node libraries
 ```
 
-The three Python libraries are installed with the package. For the Node libraries, `cron-twinread` first looks in the current directory's `node_modules`, so the versions your project actually runs are the ones compared. If they are not there, it looks in a cache that `--install-js` fills. That command runs `npm install --ignore-scripts` with pinned versions into `$XDG_CACHE_HOME/cron-twinread/node` (default `~/.cache/cron-twinread/node`), and prints the exact command first. Without Node, the Node libraries are listed as skipped and the Python ones are still compared.
+The three Python libraries are installed with the package. For the Node libraries, `cron-twinread` searches `node_modules` from the current directory upward through its ancestors, then looks in a cache that `--install-js` fills. That command runs `npm install --ignore-scripts` with pinned versions into `$XDG_CACHE_HOME/cron-twinread/node` (default `~/.cache/cron-twinread/node`), and prints the exact command first. Without Node, the Node libraries are listed as skipped and the Python ones are still compared.
+
+Only cron-parser 5.x is supported. If the search finds cron-parser 4.x in your project or an ancestor directory, it is listed as skipped with an unsupported-version reason; the cached 5.x does not override it. Run from a directory outside that project to use the cached 5.x. This avoids reporting a 4.x API mismatch as a cron-expression difference.
+
+In Windows `cmd.exe`, use double quotes around expressions instead of the single quotes shown in these Unix shell examples. The Windows `--install-js` flow has not been verified.
+
+If the three Node libraries are missing, the report shows one install hint:
+
+```text
+skipped: cron-parser, croner, cron — not installed; run: cron-twinread --install-js
+```
 
 ## Usage
 
 ```text
-cron-twinread EXPR [EXPR ...] [--from ISO8601] [--tz NAME] [--count N] [--libs LIST] [--json] [--install-js]
+cron-twinread [EXPR ...] [--file PATH] [--from ISO8601] [--tz NAME] [--count N] [--libs LIST] [--json] [--install-js] [--version]
+cron-twinread --install-js
 ```
 
 | Option | Meaning |
 |---|---|
-| `--from` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. |
+| `EXPR ...` | Cron expressions to compare; at least one expression must come from arguments or `--file`, unless `--install-js` is used alone. |
+| `--file PATH` | Read one expression per nonblank line, stripping surrounding whitespace. `--file -` reads stdin. File expressions follow positional expressions in the report. |
+| `--from` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
 | `--tz` | IANA time zone the schedule runs in. Default `UTC`. |
 | `--count` | Runs to compute per library, 1 to 20. Default 5. |
 | `--libs` | Comma-separated subset of `croniter,apscheduler,celery,cron-parser,croner,cron`. |
-| `--json` | Machine-readable report: every run, every error message, the first difference and a difference type per group. |
+| `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. |
+| `--install-js` | Install the pinned Node libraries into the cache using npm. Can be run without an expression. |
+| `--version` | Print `cron-twinread 0.2.0` and exit. |
+| `-h`, `--help` | Show usage and option descriptions. |
+
+For a saved list or a pipeline, use `cron-twinread --file schedules.txt` or
+`cat schedules.txt | cron-twinread --file -`. Blank lines are ignored. Missing
+files, invalid library names, and invalid time zones produce a one-line
+`cron-twinread: error: …` message on stderr with exit code 3. Unknown option
+syntax also prints usage. `--libs` accepts `croniter,apscheduler,celery,cron-parser,croner,cron`;
+an unknown name reports that name and the available choices.
 
 Runs are compared as UTC instants and shown in `--tz`. Library versions are printed every time, because an upgrade can change the result. A library that rejects an expression counts as one more reading, so if all six reject it, they agree.
 
@@ -108,7 +135,7 @@ Runs are compared as UTC instants and shown in `--tz`. Library versions are prin
 |---|---|
 | 0 | At least two libraries ran, and every expression got one reading |
 | 1 | At least one expression was read differently |
-| 2 | Fewer than two libraries were available |
+| 2 | Fewer than two libraries were available; text output says `INCONCLUSIVE` |
 | 3 | Bad arguments, or `--install-js` failed |
 
 ## Agent skill
