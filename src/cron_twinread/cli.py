@@ -148,7 +148,7 @@ def main(argv=None):
     parser.add_argument('--count', type=int, default=5, metavar='N',
                         help='Runs per library, 1 to 20 (Default: 5).')
     parser.add_argument('--libs', metavar='LIST',
-                        help='Comma-separated subset: cron-parser, croner, cron, croniter, apscheduler, celery.')
+                        help='croniter,apscheduler,celery,cron-parser,croner,cron (comma-separated).')
     parser.add_argument('--json', action='store_true',
                         help='Machine-readable JSON report with runs, errors and differences.')
     parser.add_argument('--install-js', action='store_true',

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 
 [manifest]
@@ -120,7 +120,7 @@ wheels = [
 
 [[package]]
 name = "cron-twinread"
-version = "0.2.0"
+version = "0.2.1"
 source = { editable = "." }
 dependencies = [
     { name = "apscheduler" },
@@ -136,9 +136,9 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "apscheduler", specifier = ">=3.10,<4" },
+    { name = "apscheduler", specifier = ">=3.11,<4" },
     { name = "celery", specifier = ">=5.3" },
-    { name = "croniter", specifier = ">=2" },
+    { name = "croniter", specifier = ">=6.1.0" },
 ]
 
 [package.metadata.requires-dev]

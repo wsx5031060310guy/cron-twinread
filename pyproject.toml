@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cron-twinread"
-version = "0.2.0"
+version = "0.2.1"
 description = "Ask croniter, APScheduler, Celery, cron-parser, croner and node cron when one cron expression runs next, and list where they disagree"
 readme = "README.md"
 keywords = ["cron", "crontab", "scheduler", "celery", "apscheduler", "croniter", "agent-skills"]
@@ -16,7 +16,7 @@ classifiers = [
 ]
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = ["croniter>=2", "APScheduler>=3.10,<4", "celery>=5.3"]
+dependencies = ["croniter>=6.1.0", "APScheduler>=3.11,<4", "celery>=5.3"]
 
 [project.urls]
 Homepage = "https://github.com/wsx5031060310guy/cron-twinread"

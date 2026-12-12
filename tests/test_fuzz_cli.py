@@ -1,12 +1,14 @@
 """Bounded, offline fuzzing of the public command line boundary."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 from hypothesis import given, settings, strategies as st
+import pytest
 
 
 START = '2026-12-01T00:00:00Z'
@@ -20,8 +22,9 @@ EXPRESSIONS = st.one_of(
 )
 
 
-def invoke(*args):
-    return subprocess.run([*BASE, *args], capture_output=True, timeout=60, check=False)
+def invoke(*args, env=None):
+    return subprocess.run([*BASE, *args], capture_output=True, timeout=60, check=False,
+                          env=env)
 
 
 def assert_report(result, expression):
@@ -49,10 +52,19 @@ def assert_report(result, expression):
     assert [lib['name'] for lib in report['libraries']] == ['croniter', 'apscheduler']
 
 
+@pytest.mark.parametrize('expression', ['--version', '-h', '--help', '--install-js'])
+def test_option_like_expression_is_compared_as_data(expression):
+    # A broken invocation must not be able to run npm during this test.
+    env = {**os.environ, 'PATH': str(Path(sys.executable).parent)}
+    result = invoke(*COMMON, '--', expression, env=env)
+    assert result.returncode != 3, result.stderr
+    assert_report(result, expression)
+
+
 @settings(max_examples=25, deadline=None, database=None)
 @given(EXPRESSIONS)
 def test_arbitrary_expression_never_crashes_and_json_report_is_complete(expression):
-    assert_report(invoke(expression, *COMMON), expression)
+    assert_report(invoke(*COMMON, '--', expression), expression)
 
 
 @settings(max_examples=25, deadline=None, database=None)
@@ -73,7 +85,7 @@ def test_file_fed_expression_preserves_newlines_and_encoding(newline, encoding, 
         path = Path(directory) / 'schedule.txt'
         path.write_bytes(source.encode(encoding))
         decoded = path.read_bytes().decode(encoding)
-        assert_report(invoke(decoded, *COMMON), decoded)
+        assert_report(invoke(*COMMON, '--', decoded), decoded)
 
 
 @settings(max_examples=25, deadline=None, database=None)
@@ -83,8 +95,8 @@ def test_file_fed_invalid_utf8_is_handled_without_traceback(raw):
         path = Path(directory) / 'schedule.bin'
         path.write_bytes(raw)
         decoded = path.read_bytes().decode('utf-8', errors='surrogateescape')
-        assert_report(invoke(decoded, *COMMON), decoded)
-        plain = invoke(decoded, *COMMON[:-1])
+        assert_report(invoke(*COMMON, '--', decoded), decoded)
+        plain = invoke(*COMMON[:-1], '--', decoded)
         assert plain.returncode in (0, 1, 2)
         assert b'Traceback' not in plain.stderr
         plain.stdout.decode('utf-8')

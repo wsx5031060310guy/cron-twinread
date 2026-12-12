@@ -13,7 +13,8 @@ ROOT = Path(__file__).parent
 
 
 def cli(*args):
-    return subprocess.run(['uv', 'run', 'cron-twinread', *args], cwd=ROOT, capture_output=True, text=True, timeout=35)
+    return subprocess.run([sys.executable, '-m', 'cron_twinread.cli', *args], cwd=ROOT,
+                          capture_output=True, text=True, timeout=35)
 
 
 def skip_if_node_libraries_missing(result, *args):
@@ -29,7 +30,7 @@ def test_sample_output():
     args = ('0 0 1 * MON', '--from', '2026-12-01T00:00:00Z')
     result = cli(*args)
     assert result.returncode == 1
-    assert result.stdout.splitlines()[0] == 'cron-twinread 0.2.0  from Tue 2026-12-01 00:00 UTC  5 runs each'
+    assert result.stdout.splitlines()[0] == 'cron-twinread 0.2.1  from Tue 2026-12-01 00:00 UTC  5 runs each'
     skip_if_node_libraries_missing(result, *args)
     assert '\n'.join(result.stdout.splitlines()[1:]) == '''read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
@@ -52,6 +53,16 @@ def test_exit_codes_and_inputs():
         assert cli(*args).returncode == 3
 
 
+def test_cli_uses_active_python_without_uv_on_path(monkeypatch):
+    monkeypatch.setenv('PATH', str(Path(sys.executable).parent))
+    result = cli('0 9 * * *', '--libs', 'croniter,apscheduler',
+                 '--from', '2026-12-01T00:00:00Z', '--json')
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout)
+    assert report['summary'] == {'expressions': 1, 'differ': 0, 'exit_code': 0}
+    assert report['expressions'][0]['groups'][0]['runs'][0] == '2026-12-01T09:00:00+00:00'
+
+
 def test_help_explains_required_expression_and_options():
     result = cli('--help')
     assert result.returncode == 0
@@ -64,6 +75,7 @@ def test_help_explains_required_expression_and_options():
         assert text in result.stdout
     for name in ('croniter', 'apscheduler', 'celery', 'cron-parser', 'croner', 'cron'):
         assert name in result.stdout
+    assert 'croniter,apscheduler,celery,cron-parser,croner,cron' in result.stdout
 
 
 def test_one_library_is_reported_as_inconclusive():
@@ -111,7 +123,7 @@ def test_dst_header_names_zone():
     result = cli(*args)
     assert result.returncode == 1
     lines = result.stdout.splitlines()
-    assert lines[0] == 'cron-twinread 0.2.0  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each'
+    assert lines[0] == 'cron-twinread 0.2.1  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each'
     skip_if_node_libraries_missing(result, *args)
     assert '  B  apscheduler, celery, cron-parser  -- differs around a DST change' in lines
 
