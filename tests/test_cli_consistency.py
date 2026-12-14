@@ -20,7 +20,7 @@ def invoke(*args, input=None, env=None):
 
 def test_version_is_available_without_expression():
     result = invoke('--version')
-    assert (result.returncode, result.stdout, result.stderr) == (0, 'cron-twinread 0.2.1\n', '')
+    assert (result.returncode, result.stdout, result.stderr) == (0, 'cron-twinread 0.3.0\n', '')
 
 
 def test_file_and_positional_expressions_are_all_compared_in_order(tmp_path):

@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-14
+
+### Changed
+
+- When fewer than two libraries are available (exit code 2), the JSON report's `expressions` array is now empty instead of listing single-library readings marked `same`. `summary.expressions` still counts the inputs. This matches date-twinread and email-twinread.
+
 ## [0.2.1] - 2026-12-12
 
 ### Fixed

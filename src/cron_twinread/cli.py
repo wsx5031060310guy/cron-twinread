@@ -197,7 +197,12 @@ def main(argv=None):
     summary = {'expressions': len(expressions), 'differ': differ, 'exit_code': exit_code}
     report = {'tool': 'cron-twinread', 'version': __version__, 'from': start.astimezone(zone).isoformat(),
               'tz': args.tz, 'count': args.count, 'libraries': libraries, 'expressions': expressions, 'summary': summary}
-    output = json.dumps(report, indent=2, ensure_ascii=False) if args.json else _render(report)
+    if args.json:
+        # Fewer than two readings compare nothing, so JSON lists no results (like date-twinread and email-twinread).
+        output = json.dumps({**report, 'expressions': expressions if available >= 2 else []},
+                            indent=2, ensure_ascii=False)
+    else:
+        output = _render(report)
     # argv can contain surrogateescaped filename bytes on Unix; never emit them as raw bytes.
     print(output.encode('utf-8', 'backslashreplace').decode('utf-8'))
     return exit_code
