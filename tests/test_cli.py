@@ -30,7 +30,7 @@ def test_sample_output():
     args = ('0 0 1 * MON', '--from', '2026-12-01T00:00:00Z')
     result = cli(*args)
     assert result.returncode == 1
-    assert result.stdout.splitlines()[0] == 'cron-twinread 0.3.0  from Tue 2026-12-01 00:00 UTC  5 runs each'
+    assert result.stdout.splitlines()[0] == 'cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each'
     skip_if_node_libraries_missing(result, *args)
     assert '\n'.join(result.stdout.splitlines()[1:]) == '''read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
@@ -123,7 +123,7 @@ def test_dst_header_names_zone():
     result = cli(*args)
     assert result.returncode == 1
     lines = result.stdout.splitlines()
-    assert lines[0] == 'cron-twinread 0.3.0  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each'
+    assert lines[0] == 'cron-twinread 0.3.1  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each'
     skip_if_node_libraries_missing(result, *args)
     assert '  B  apscheduler, celery, cron-parser  -- differs around a DST change' in lines
 
@@ -267,11 +267,11 @@ def test_impossible_april_31_groups_cron_with_croniter():
     assert 'cron' not in never_runs['libraries']
 
 
-def test_historical_offset_is_rendered_as_hours_and_minutes():
+def test_historical_offset_keeps_its_seconds():
     result = cli('0 0 * * *', '--from', '1800-01-01T00:00:00', '--tz', 'Asia/Tokyo',
                  '--libs', 'croniter')
     assert result.returncode == 2
-    assert result.stdout.splitlines()[0].endswith('from Wed 1800-01-01 00:00+09:18 Asia/Tokyo  5 runs each')
+    assert result.stdout.splitlines()[0].endswith('from Wed 1800-01-01 00:00+09:18:59 Asia/Tokyo  5 runs each')
 
 
 def test_text_output_escapes_undecodable_argument_bytes():

@@ -27,13 +27,16 @@ def _parse_start(value, zone, parser):
         return datetime.now(timezone.utc).replace(second=0, microsecond=0)
     try:
         parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00').replace('z', '+00:00'))
-        if parsed.tzinfo is None:
+        no_offset = parsed.tzinfo is None
+        if no_offset:
             parsed = parsed.replace(tzinfo=zone)
         utc = parsed.astimezone(timezone.utc)
         # Leave room for the five-year search and library look-ahead.
         if not 2 <= utc.year <= 9993:
             raise ValueError('outside supported year range')
-        utc.astimezone(zone)
+        local = utc.astimezone(zone)
+        if no_offset and local.replace(tzinfo=None) != parsed.replace(tzinfo=None):
+            parser.value_error(f'--from is a nonexistent local time in {zone.key} (DST gap)')
         return parsed
     except (ValueError, OverflowError, AttributeError):
         parser.value_error('invalid --from ISO8601 value or unsupported year (UTC 0002-9993)')
@@ -70,6 +73,8 @@ def _time(value, tz):
     if tz != 'UTC':
         offset = dt.strftime('%z')
         result += offset[:3] + ':' + offset[3:5]
+        if len(offset) > 5:
+            result += ':' + offset[5:7]
     return result
 
 

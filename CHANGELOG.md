@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-12-14
+
+### Fixed
+
+- A `--from` value without an offset that falls in a DST gap of `--tz` (a nonexistent local time, such as `2026-03-08T02:30` in `America/New_York`) now exits with code 3 instead of silently starting one hour later. A time in a repeated hour still uses its first occurrence.
+- UTC offsets with non-zero seconds (historical local mean time, such as `+09:18:59` for `Asia/Tokyo` before 1888) are shown in full as `+HH:MM:SS` instead of being cut to `+HH:MM`.
+
+### Changed
+
+- `SPEC.md` is now written in English.
+
 ## [0.3.0] - 2026-12-14
 
 ### Changed

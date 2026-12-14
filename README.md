@@ -31,7 +31,7 @@ Real output, from a directory where the Node libraries are installed (or after `
 
 ```console
 $ cron-twinread '0 0 1 * MON' --from 2026-12-01T00:00:00Z
-cron-twinread 0.3.0  from Tue 2026-12-01 00:00 UTC  5 runs each
+cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each
 read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
 
@@ -50,7 +50,7 @@ The first three runs can match, so each group also shows where it first differs 
 
 ```console
 $ cron-twinread '0 9 * * 1-5' --from 2026-12-01T00:00:00Z
-cron-twinread 0.3.0  from Tue 2026-12-01 00:00 UTC  5 runs each
+cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each
 read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
 
@@ -67,7 +67,7 @@ DIFF  0 9 * * 1-5  2 different readings
 
 ```console
 $ cron-twinread '30 2 * * *' --tz America/New_York --from 2027-03-13T00:00:00-05:00
-cron-twinread 0.3.0  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each
+cron-twinread 0.3.1  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each
 read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
 
@@ -113,13 +113,13 @@ cron-twinread --install-js
 |---|---|
 | `EXPR ...` | Cron expressions to compare; at least one expression must come from arguments or `--file`, unless `--install-js` is used alone. |
 | `--file PATH` | Read one expression per nonblank line, stripping surrounding whitespace. `--file -` reads stdin. File expressions follow positional expressions in the report. |
-| `--from` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
+| `--from` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
 | `--tz` | IANA time zone the schedule runs in. Default `UTC`. |
 | `--count` | Runs to compute per library, 1 to 20. Default 5. |
 | `--libs` | Comma-separated subset of `croniter,apscheduler,celery,cron-parser,croner,cron`. |
 | `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. |
 | `--install-js` | Install the pinned Node libraries into the cache using npm. Can be run without an expression. |
-| `--version` | Print `cron-twinread 0.3.0` and exit. |
+| `--version` | Print `cron-twinread 0.3.1` and exit. |
 | `-h`, `--help` | Show usage and option descriptions. |
 
 For a saved list or a pipeline, use `cron-twinread --file schedules.txt` or

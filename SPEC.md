@@ -10,7 +10,7 @@ Users: teams whose schedules are written for one library and actually run on ano
 
 **In scope:**
 - Command `cron-twinread EXPR [EXPR ...]`, options:
-  - `--from ISO8601`: starting point. If no timezone is specified, treat it as local time in `--tz`. Defaults to the current time (UTC, seconds truncated).
+  - `--from ISO8601`: starting point. If no timezone is specified, treat it as local time in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Defaults to the current time (UTC, seconds truncated).
   - `--tz NAME`: IANA timezone name, default `UTC`.
   - `--count N`: number of runs to compute per library, 1–20, default 5.
   - `--libs LIST`: comma-separated, run only the specified libraries.
@@ -145,7 +145,7 @@ SAME  0 9 * * MON-FRI
 
 - On the first line, the starting point is followed by the `--tz` name (e.g., `from Sat 2027-03-13 00:00-05:00 America/New_York`).
 - The command printed by `--install-js` and npm's output go to stderr; stdout contains only the report so `--json` can be parsed directly.
-- Time format: `%a %Y-%m-%d %H:%M`; append `:%S` when seconds are non-zero; when `--tz` is not `UTC`, also append the UTC offset in `+HH:MM` format (e.g., `Sun 2027-03-14 03:30-04:00`).
+- Time format: `%a %Y-%m-%d %H:%M`; append `:%S` when seconds are non-zero; when `--tz` is not `UTC`, also append the UTC offset in `+HH:MM` format (e.g., `Sun 2027-03-14 03:30-04:00`), or `+HH:MM:SS` when the offset has non-zero seconds (historical local mean time, e.g., `+09:18:59` for Asia/Tokyo before 1888).
 - List at most the first 3 runs per group, appending `, ...` if there are more; print `(no runs)` for an empty list.
 - For groups with `first_diff`, add a line below the run times: `first differs at run N: A has <a>, this has <x>` (where N is index plus 1; `null` is printed as `nothing`). This line must always be printed, because differences often appear only after the 3rd run: in practice, `0 9 * * 1-5` in APScheduler matches the other libraries for the first 4 runs and only turns into Saturday on the 5th.
 - Rejecting groups do not list run times; instead, print one line per library: `     <name>: <error>`.
