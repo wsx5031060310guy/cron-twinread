@@ -20,5 +20,6 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.2
       - run: npm ci --prefix tests --ignore-scripts
       - run: uv run pytest -q
+      - run: node --test tests/時區.test.js
       - run: uv build
       - uses: pypa/gh-action-pypi-publish@v1.14.3
