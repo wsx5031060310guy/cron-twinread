@@ -20,3 +20,4 @@ jobs:
       - run: npm ci --prefix tests --ignore-scripts
       # -rs prints why a test was skipped; on this runner every library is installed, so nothing should be.
       - run: uv run --python ${{ matrix.python }} pytest -q -rs
+      - run: node --test tests/時區.test.js
