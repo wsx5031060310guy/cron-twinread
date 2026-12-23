@@ -137,3 +137,29 @@ def test_midnight_run_skipped_the_day_after_spring_forward_is_still_dst():
     kind, first = new_york_kind('0 0 * * *', '2026-03-08T00:00:00-05:00', 'apscheduler')
     assert first == {'index': 0, 'a': '2026-03-09T00:00:00-04:00', 'x': '2026-03-10T00:00:00-04:00'}
     assert kind == 'dst'
+
+
+@pytest.mark.parametrize('expr, start, either_field, both_fields', [
+    # The 31st is skipped in November, so the next runs come from the Monday or Sunday field alone.
+    ('30 1 31 * MON', '2026-10-31T12:00:00-04:00', '2026-11-02T01:30:00-05:00', '2027-05-31T01:30:00-04:00'),
+    ('30 1 31 * SUN', '2026-10-31T12:00:00-04:00', '2026-11-01T01:30:00-04:00', '2027-01-31T01:30:00-05:00'),
+    # Between the two 01:30s: only the second one is left.
+    ('30 1 31 * SUN', '2026-11-01T01:45:00-04:00', '2026-11-01T01:30:00-05:00', '2027-01-31T01:30:00-05:00'),
+], ids=['day_after_fold', 'first_0130', 'second_0130'])
+def test_day_31_or_weekday_across_fall_back_is_not_blamed_on_dst(expr, start, either_field, both_fields):
+    # croniter runs when either day field matches; APScheduler and Celery need both.
+    kind, first = new_york_kind(expr, start, 'croniter')
+    assert first == {'index': 0, 'a': both_fields, 'x': either_field}
+    assert kind == 'more_runs'
+
+
+@pytest.mark.parametrize('expr, start, first_diff', [
+    # Only the second 01:30 is after the start, so Celery has no run in the repeated hour.
+    ('30 1 * * *', '2026-11-01T01:30:00-04:00',
+     {'index': 0, 'a': '2026-11-01T01:30:00-05:00', 'x': '2026-11-02T01:30:00-05:00'}),
+    # Both run at the first 01:30, only croniter at the second. The day fields disagree later, but the repeated hour comes first.
+    ('30 1 1 * SUN', '2026-10-31T12:00:00-04:00',
+     {'index': 1, 'a': '2026-11-01T01:30:00-05:00', 'x': '2027-08-01T01:30:00-04:00'}),
+], ids=['start_in_fold', 'fold_before_day_fields'])
+def test_repeated_0130_is_still_dst(expr, start, first_diff):
+    assert new_york_kind(expr, start, 'celery') == ('dst', first_diff)
