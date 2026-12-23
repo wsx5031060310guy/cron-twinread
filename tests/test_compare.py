@@ -163,3 +163,30 @@ def test_day_31_or_weekday_across_fall_back_is_not_blamed_on_dst(expr, start, ei
 ], ids=['start_in_fold', 'fold_before_day_fields'])
 def test_repeated_0130_is_still_dst(expr, start, first_diff):
     assert new_york_kind(expr, start, 'celery') == ('dst', first_diff)
+
+
+@pytest.mark.parametrize('start, sunday, monday, saturday', [
+    ('2026-11-01T00:00:00-04:00', ['2026-11-01T01:30:00-04:00', '2026-11-01T01:30:00-05:00'],
+     '2026-11-02T01:30:00-05:00', '2026-11-07T01:30:00-05:00'),
+    ('2026-03-08T00:00:00-05:00', ['2026-03-08T01:30:00-05:00'],
+     '2026-03-09T01:30:00-04:00', '2026-03-14T01:30:00-04:00'),
+], ids=['fall_back', 'spring_forward'])
+def test_weekday_numbering_after_shared_runs_at_dst_change_is_not_blamed_on_dst(start, sunday, monday, saturday):
+    # Both run at the same instants on the Sunday of the change. APScheduler reads 6,0 as Sunday and Monday.
+    kind, first = new_york_kind('30 1 * * 6,0', start, 'apscheduler')
+    assert first == {'index': len(sunday), 'a': saturday, 'x': monday}
+    assert kind == 'different_times'
+
+
+def test_day_fields_after_shared_run_in_repeated_hour_are_not_blamed_on_dst():
+    # '30 1 1 * 0-1' in libraries that run once in the repeated hour: either day field, then both.
+    either = reading('2026-11-01T01:30:00-04:00', '2026-11-02T01:30:00-05:00', '2026-11-08T01:30:00-05:00',
+                     '2026-11-09T01:30:00-05:00', '2026-11-15T01:30:00-05:00')
+    both = reading('2026-11-01T01:30:00-04:00', '2027-02-01T01:30:00-05:00', '2027-03-01T01:30:00-05:00',
+                   '2027-08-01T01:30:00-04:00', '2027-11-01T01:30:00-04:00')
+    report = compare_expression('30 1 1 * 0-1', {'cron-parser': either, 'celery': both},
+                                dt('2026-10-31T12:00:00-04:00'), 'America/New_York')
+    group = report['groups'][1]
+    assert group['libraries'] == ['cron-parser']
+    assert group['first_diff'] == {'index': 1, 'a': '2027-02-01T01:30:00-05:00', 'x': '2026-11-02T01:30:00-05:00'}
+    assert group['kind'] == 'more_runs'

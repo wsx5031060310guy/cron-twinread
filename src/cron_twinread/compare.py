@@ -57,8 +57,9 @@ def _dst_explains(a, x, first, zone):
     # A DST change cannot explain readings that already disagree before it.
     if not _near_dst(moment, zone):
         return False
-    # Both run in the skipped or repeated hour, but at different instants.
-    if all(any(abs(t - moment) <= DST_REACH and _near_dst(t, zone, day_after=False) for t in runs) for runs in (a, x)):
+    # They first differ in the skipped or repeated hour, and both run in it.
+    # A shared run there does not explain a difference that starts the day after.
+    if _near_dst(moment, zone, day_after=False) and all(any(abs(t - moment) <= DST_REACH and _near_dst(t, zone, day_after=False) for t in runs) for runs in (a, x)):
         return True
     # Otherwise one of them has no run there. If they also disagree away from
     # DST changes, they read the fields differently.
