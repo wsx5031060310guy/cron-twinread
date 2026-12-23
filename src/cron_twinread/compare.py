@@ -40,10 +40,13 @@ def _first_diff(a, x, zone):
 
 
 def _near_dst(value, zone):
-    if value is None:
-        return False
-    delta = timedelta(hours=26)
-    return (value - delta).astimezone(zone).utcoffset() != (value + delta).astimezone(zone).utcoffset()
+    """Whether value is in the hour a DST change skips or repeats, or up to 26 hours after the change."""
+    def offset(delta):
+        return (value + delta).astimezone(zone).utcoffset()
+
+    day = timedelta(hours=26)
+    shift = abs(offset(day) - offset(-day))
+    return offset(-day) != offset(shift)
 
 
 def _kind(a, x, first, start, zone):
@@ -55,8 +58,8 @@ def _kind(a, x, first, start, zone):
         return 'never_runs'
     if not a:
         return 'runs_anyway'
-    if first and (_near_dst(a[first['index']] if first['index'] < len(a) else None, zone)
-                  or _near_dst(x[first['index']] if first['index'] < len(x) else None, zone)):
+    # A DST change cannot explain readings that already disagree before it.
+    if first and _near_dst(min(runs[first['index']] for runs in (a, x) if first['index'] < len(runs)), zone):
         return 'dst'
     end = min(a[-1], x[-1])
     aa = {t for t in a if start < t <= end}

@@ -94,7 +94,7 @@ Each expression is compared independently, considering only available libraries 
 | `accepts` | a is a rejection, x has at least one run | accepts it where A rejects |
 | `never_runs` | x is an empty list | accepted, but never runs |
 | `runs_anyway` | a is an empty list, x has at least one run | runs where A never runs |
-| `dst` | one of the two timestamps at the first difference falls within 26 hours before or after a UTC offset change in `--tz` (`t-26h` and `t+26h` have different UTC offsets) | differs around a DST change |
+| `dst` | the earlier of the two timestamps at the first difference (or the only one) falls between the start of the span affected by a UTC offset change in `--tz` (the change minus the size of the shift) and 26 hours after the change. Readings that already disagree before that span are not explained by the change | differs around a DST change |
 | `fewer_runs` | the window is "after the starting point through `min(last of a, last of x)` (inclusive)". Within the window, x's timestamps are a proper subset of a's | skips runs A has |
 | `more_runs` | within the window, a's timestamps are a proper subset of x's | runs at times A does not |
 | `different_times` | none of the above hold | runs at different times |
