@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- A difference that starts before a DST change is no longer labelled `dst` just because the change is less than 26 hours away. For example, `30 2 * * 1-5` in `America/New_York` from 2026-03-06 differs on Saturday because APScheduler numbers weekdays from Monday; it is now `different_times`.
+
 ## [0.3.1] - 2026-12-14
 
 ### Fixed

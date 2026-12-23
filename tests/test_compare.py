@@ -1,5 +1,9 @@
 from datetime import datetime, timezone
+
+import pytest
+
 from cron_twinread.compare import compare_expression
+from cron_twinread.libs import run_libraries
 
 
 def dt(value):
@@ -96,3 +100,40 @@ def test_extended_syntax_note_ignores_case():
         'celery': {'status': 'rejects', 'error': 'bad'},
     }, dt('2026-01-01T00:00:00Z'), 'UTC')
     assert 'extended_syntax' in [note['code'] for note in report['notes']]
+
+
+def new_york_kind(expr, start, library):
+    start = dt(start)
+    results = run_libraries([expr], start, 'America/New_York', 5, ['croniter', 'apscheduler', 'celery'])
+    readings = {name: entry['results'][0] for name, entry in results.items()}
+    report = compare_expression(expr, readings, start, 'America/New_York')
+    group = next(g for g in report['groups'] if library in g['libraries'])
+    return group['kind'], group['first_diff']
+
+
+@pytest.mark.parametrize('weekday_expr, daily_expr, start, saturday, monday, affected', [
+    # Spring forward: 2026-03-08 02:00 -> 03:00, so 02:30 does not exist.
+    ('30 2 * * 1-5', '30 2 * * *', '2026-03-06T00:00:00-05:00',
+     '2026-03-07T02:30:00-05:00', '2026-03-09T02:30:00-04:00', '2026-03-08T03:30:00-04:00'),
+    # Fall back: 2026-11-01 02:00 -> 01:00, so 01:30 happens twice.
+    ('30 1 * * 1-5', '30 1 * * *', '2026-10-30T00:00:00-04:00',
+     '2026-10-31T01:30:00-04:00', '2026-11-02T01:30:00-05:00', '2026-11-01T01:30:00-05:00'),
+], ids=['spring_gap', 'fall_fold'])
+def test_weekday_numbering_on_dst_weekend_is_not_blamed_on_dst(
+        weekday_expr, daily_expr, start, saturday, monday, affected):
+    # APScheduler counts weekdays from Monday = 0. Neither run is in the changed hour.
+    kind, first = new_york_kind(weekday_expr, start, 'apscheduler')
+    assert first == {'index': 1, 'a': monday, 'x': saturday}
+    assert kind == 'different_times'
+    # The same clock time every day does hit the changed hour.
+    results = [new_york_kind(daily_expr, start, name) for name in ('croniter', 'apscheduler', 'celery')]
+    kinds = [kind for kind, _ in results if kind]
+    assert kinds == ['dst'] * len(kinds) and kinds
+    assert any(affected in (first['a'], first['x']) for _, first in results if first)
+
+
+def test_midnight_run_skipped_the_day_after_spring_forward_is_still_dst():
+    # APScheduler misses 2026-03-09 00:00, 21 hours after the change.
+    kind, first = new_york_kind('0 0 * * *', '2026-03-08T00:00:00-05:00', 'apscheduler')
+    assert first == {'index': 0, 'a': '2026-03-09T00:00:00-04:00', 'x': '2026-03-10T00:00:00-04:00'}
+    assert kind == 'dst'
