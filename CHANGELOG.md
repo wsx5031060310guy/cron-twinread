@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - A difference that starts before a DST change is no longer labelled `dst` just because the change is less than 26 hours away. For example, `30 2 * * 1-5` in `America/New_York` from 2026-03-06 differs on Saturday because APScheduler numbers weekdays from Monday; it is now `different_times`.
+- A difference caused by the day fields is no longer labelled `dst` just because its first run falls in the repeated hour or the day after. For example, `30 1 31 * MON` in `America/New_York` from 2026-10-31 12:00 skips November's missing 31st and differs on Monday 2026-11-02 because some libraries need both day fields to match; it is now `more_runs` or `fewer_runs`.
 
 ## [0.3.1] - 2026-12-14
 

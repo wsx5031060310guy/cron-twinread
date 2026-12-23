@@ -5,6 +5,9 @@ from zoneinfo import ZoneInfo
 
 from .libs import LIBRARIES
 
+# How long after a DST change a run can still be moved or lost because of it.
+DST_REACH = timedelta(hours=26)
+
 KIND_TEXT = {
     'rejects': 'rejects the expression',
     'accepts': 'accepts it where A rejects',
@@ -39,14 +42,30 @@ def _first_diff(a, x, zone):
     return None
 
 
-def _near_dst(value, zone):
-    """Whether value is in the hour a DST change skips or repeats, or up to 26 hours after the change."""
+def _near_dst(value, zone, day_after=True):
+    """Whether value is in the hour a DST change skips or repeats, or (with day_after) up to 26 hours after the change."""
     def offset(delta):
         return (value + delta).astimezone(zone).utcoffset()
 
-    day = timedelta(hours=26)
-    shift = abs(offset(day) - offset(-day))
-    return offset(-day) != offset(shift)
+    shift = abs(offset(DST_REACH) - offset(-DST_REACH))
+    return offset(-DST_REACH if day_after else -shift) != offset(shift)
+
+
+def _dst_explains(a, x, first, zone):
+    """Whether a DST change accounts for the first difference between two readings that both have runs."""
+    moment = min(runs[first['index']] for runs in (a, x) if first['index'] < len(runs))
+    # A DST change cannot explain readings that already disagree before it.
+    if not _near_dst(moment, zone):
+        return False
+    # They first differ in the skipped or repeated hour, and both run in it.
+    # A shared run there does not explain a difference that starts the day after.
+    if _near_dst(moment, zone, day_after=False) and all(any(abs(t - moment) <= DST_REACH and _near_dst(t, zone, day_after=False) for t in runs) for runs in (a, x)):
+        return True
+    # Otherwise one of them has no run there. If they also disagree away from
+    # DST changes, they read the fields differently.
+    end = min(a[-1], x[-1])
+    aa, xx = ({t for t in runs if t <= end and not _near_dst(t, zone)} for runs in (a, x))
+    return aa == xx
 
 
 def _kind(a, x, first, start, zone):
@@ -58,8 +77,7 @@ def _kind(a, x, first, start, zone):
         return 'never_runs'
     if not a:
         return 'runs_anyway'
-    # A DST change cannot explain readings that already disagree before it.
-    if first and _near_dst(min(runs[first['index']] for runs in (a, x) if first['index'] < len(runs)), zone):
+    if first and _dst_explains(a, x, first, zone):
         return 'dst'
     end = min(a[-1], x[-1])
     aa = {t for t in a if start < t <= end}
