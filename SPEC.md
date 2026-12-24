@@ -9,27 +9,30 @@ Users: teams whose schedules are written for one library and actually run on ano
 ## Scope
 
 **In scope:**
-- Command `cron-twinread EXPR [EXPR ...]`, options:
-  - `--from ISO8601`: starting point. If no timezone is specified, treat it as local time in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Defaults to the current time (UTC, seconds truncated).
+- Command `cron-twinread [EXPR ...]`, options (at least one expression must come from arguments or `--file`, unless `--install-js` is used alone):
+  - `--file PATH`: read one expression per nonblank line, stripping surrounding whitespace and ignoring a leading UTF-8 byte order mark; `-` reads stdin. File expressions follow positional ones.
+  - `--from ISO8601`: starting point. If no timezone is specified, treat it as local time in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Defaults to the current time (UTC, seconds truncated). Supported UTC years are 0002–9993.
   - `--tz NAME`: IANA timezone name, default `UTC`.
   - `--count N`: number of runs to compute per library, 1–20, default 5.
-  - `--libs LIST`: comma-separated, run only the specified libraries.
-  - `--json`
+  - `--libs LIST`: comma-separated, run only the specified libraries; default all six.
+  - `--json`: print the JSON report instead of text.
   - `--install-js`: install the Node libraries into the cache directory (see below).
+  - `--version`: print `cron-twinread <version>` and exit with code 0.
+  - `-h`, `--help`: print usage and option descriptions and exit with code 0.
 - Six libraries, with fixed names and order (referred to below as "standard order"): `croniter`, `apscheduler`, `celery`, `cron-parser`, `croner`, `cron`.
 - Output must include the version of each library for that run, since version updates can change interpretation.
 
 **Out of scope (v1):**
 - Kubernetes CronJob, GitHub Actions, systemd timer, Vixie cron itself: there is no way to query them locally for the next run time. Document this in the README.
 - node-schedule (uses cron-parser 4.x internally), node-cron.
-- Reading crontab files, MCP server, auto-fixing expressions.
+- Reading crontab files (`--file` takes bare expressions, not crontab lines with commands), MCP server, auto-fixing expressions.
 
 ## Package
 
 - PyPI name `cron-twinread`; import name `cron_twinread`; command `cron-twinread` (`pyproject.toml` is already written; do not change dependencies or versions).
 - `src/` layout, Python `>=3.11`. Runtime dependencies are only `croniter`, `APScheduler<4`, and `celery`; everything else uses only the standard library (`zoneinfo` for timezones).
 - Managed with uv: `uv run pytest` must run out of the box. `uv.lock` must be committed. Acceptance values were measured against the versions pinned in `[tool.uv] constraint-dependencies`.
-- Version number is defined only in `pyproject.toml` (`0.1.0`). `__version__` is read via `importlib.metadata.version("cron-twinread")`.
+- Version number is defined only in `pyproject.toml`. `__version__` is read via `importlib.metadata.version("cron-twinread")`.
 - Files:
   - `src/cron_twinread/libs.py`: adapters for the six libraries, availability and version detection, `--install-js`.
   - `src/cron_twinread/js_runner.js`: Node-side script (shipped as package data; already configured in `pyproject.toml`).
@@ -115,17 +118,17 @@ Each expression is compared independently, considering only available libraries 
 
 | Code | Meaning |
 |---|---|
-| 0 | At least 2 libraries available, every expression is `same` (all rejecting also counts as same) |
+| 0 | At least 2 libraries available, every expression is `same` (all rejecting also counts as same); also `--help`, `--version`, and a successful `--install-js` without expressions |
 | 1 | At least 2 libraries available, at least one expression is `differ` |
 | 2 | Fewer than 2 libraries available, cannot compare |
-| 3 | Argument error: no expressions (and no `--install-js`), invalid `--from` format, nonexistent timezone, unrecognized name in `--libs`, `--count` out of range, or `--install-js` failed. argparse errors must also exit with 3, not 2 |
+| 3 | Argument error: no expressions (and no `--install-js`), unreadable `--file`, invalid `--from` format, nonexistent local time or unsupported year, nonexistent timezone, unrecognized name in `--libs`, `--count` out of range, or `--install-js` failed. argparse errors must also exit with 3, not 2 |
 
 ## Output
 
 ### Text (default)
 
 ```
-cron-twinread 0.1.0  from Tue 2026-12-01 00:00 UTC  5 runs each
+cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each
 read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
 skipped: none
 
@@ -151,12 +154,13 @@ SAME  0 9 * * MON-FRI
 - Rejecting groups do not list run times; instead, print one line per library: `     <name>: <error>`.
 - `skipped:` merges library names sharing the same reason with commas and displays them as `names — reason`, separating different reasons with semicolons. When Node libraries are not installed, shorten it to `cron-parser, croner, cron — not installed; run: cron-twinread --install-js` without repeating the install hint; if nothing is skipped, print `none`. In JSON, keep the full original `reason`.
 - Print the expression verbatim after `DIFF`/`SAME`.
+- With fewer than two libraries available, print `INCONCLUSIVE` instead of `SAME` and end with `Fewer than two libraries available; comparison inconclusive.`
 
 ### JSON (`--json`)
 
 ```json
 {
-  "tool": "cron-twinread", "version": "0.1.0",
+  "tool": "cron-twinread", "version": "0.3.1",
   "from": "2026-12-01T00:00:00+00:00", "tz": "UTC", "count": 5,
   "libraries": [{"name": "croniter", "status": "ok", "version": "7.0.0", "reason": null}],
   "expressions": [{
@@ -169,10 +173,11 @@ SAME  0 9 * * MON-FRI
       "first_diff": {"index": 0, "a": "2026-12-07T00:00:00+00:00", "x": "2027-02-01T00:00:00+00:00"}
     }]
   }],
-  "summary": {"expressions": 2, "differ": 1}
+  "summary": {"expressions": 2, "differ": 1, "exit_code": 1}
 }
 ```
 
+- `summary.exit_code` matches the process exit code. With fewer than two libraries available (exit code 2), `expressions` is `[]`, while `summary.expressions` still counts the inputs.
 - `libraries` are in standard order, with `status` set to `ok` or `skipped`.
 - Timestamps are always ISO 8601 converted to `--tz`, including the UTC offset. For rejecting groups, `runs` is `null` and `errors` is `{name: message}`; for other groups, `errors` is `{}`. For group A and groups without `first_diff`, `first_diff` is `null`.
 

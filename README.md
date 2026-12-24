@@ -113,27 +113,28 @@ cron-twinread --install-js
 |---|---|
 | `EXPR ...` | Cron expressions to compare; at least one expression must come from arguments or `--file`, unless `--install-js` is used alone. |
 | `--file PATH` | Read one expression per nonblank line, stripping surrounding whitespace. `--file -` reads stdin. File expressions follow positional expressions in the report. |
-| `--from` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
-| `--tz` | IANA time zone the schedule runs in. Default `UTC`. |
-| `--count` | Runs to compute per library, 1 to 20. Default 5. |
-| `--libs` | Comma-separated subset of `croniter,apscheduler,celery,cron-parser,croner,cron`. |
+| `--from ISO8601` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
+| `--tz NAME` | IANA time zone the schedule runs in. Default `UTC`. |
+| `--count N` | Runs to compute per library, 1 to 20. Default 5. A library lists fewer when it has no more within five years of the start. |
+| `--libs LIST` | Comma-separated subset of `croniter,apscheduler,celery,cron-parser,croner,cron`. Defaults to all six. Names are case-sensitive; spaces around them and repeated names are ignored, and the report always uses this order. |
 | `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. |
-| `--install-js` | Install the pinned Node libraries into the cache using npm. Can be run without an expression. |
+| `--install-js` | Install the pinned Node libraries into the cache using npm. Can be run without an expression; with expressions, it installs first and then compares. The npm command and its output go to stderr. |
 | `--version` | Print `cron-twinread 0.3.1` and exit. |
 | `-h`, `--help` | Show usage and option descriptions. |
 
 For a saved list or a pipeline, use `cron-twinread --file schedules.txt` or
 `cat schedules.txt | cron-twinread --file -`. Blank lines are ignored. Missing
-files, invalid library names, and invalid time zones produce a one-line
-`cron-twinread: error: …` message on stderr with exit code 3. Unknown option
-syntax also prints usage. `--libs` accepts `croniter,apscheduler,celery,cron-parser,croner,cron`;
-an unknown name reports that name and the available choices.
+files, invalid library names, invalid time zones, invalid `--from` values, and a
+`--count` outside 1 to 20 produce a one-line `cron-twinread: error: …` message on
+stderr with exit code 3. Unknown options, a missing option value, a `--count` that
+is not an integer, and a run without any expression also print usage. `--libs` accepts
+`croniter,apscheduler,celery,cron-parser,croner,cron`; an unknown name reports that name and the available choices.
 
 Runs are compared as UTC instants and shown in `--tz`. Library versions are printed every time, because an upgrade can change the result. A library that rejects an expression counts as one more reading, so if all six reject it, they agree.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | At least two libraries ran, and every expression got one reading |
+| 0 | At least two libraries ran, and every expression got one reading; also `--help`, `--version`, and a successful `--install-js` without expressions |
 | 1 | At least one expression was read differently |
 | 2 | Fewer than two libraries were available; text output says `INCONCLUSIVE`, and JSON `expressions` is empty (`summary.expressions` still counts the inputs) |
 | 3 | Bad arguments, or `--install-js` failed |
