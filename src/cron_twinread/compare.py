@@ -95,7 +95,8 @@ def _notes(expr):
     if len(fields) == 5:
         if fields[2] not in ('*', '?') and fields[4] not in ('*', '?'):
             codes.append('day_fields_both_set')
-        if re.search(r'\d', fields[4]):
+        # In MON#1 or MON-FRI/2 the number does not pick a weekday; in */2 it counts from the library's first one.
+        if re.search(r'\d', re.sub(r'([A-Z])[#/]\d+', r'\1', fields[4], flags=re.I)):
             codes.append('numeric_weekday')
     if len(fields) == 6:
         codes.append('six_fields')
