@@ -49,6 +49,7 @@ def _file_expressions(path, parser):
             encoding='utf-8', errors='surrogateescape')
     except (OSError, UnicodeError, ValueError) as exc:
         parser.value_error(f'cannot read --file {path}: {exc}')
+    content = content.removeprefix('\ufeff')  # byte order mark, not part of the first expression
     # Not splitlines(): it also splits at \f and \v, which separate fields.
     return [line.strip() for line in re.split(r'[\r\n]', content) if line.strip()]
 

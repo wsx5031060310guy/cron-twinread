@@ -62,6 +62,22 @@ def test_file_line_with_any_field_separator_is_one_expression(tmp_path, stdin):
     ]
 
 
+@pytest.mark.parametrize('stdin', [False, True], ids=['file', 'stdin'])
+def test_file_byte_order_mark_is_not_part_of_the_first_expression(tmp_path, stdin):
+    # Windows editors write one. JavaScript counts it as white space and Python does not, so it caused a false DIFF.
+    content = '\ufeff0\t9  * * *\r\n0 10 * * *\r\n'
+    path = tmp_path / 'schedules.txt'
+    path.write_bytes(content.encode('utf-8'))
+    result = invoke('--file', '-' if stdin else str(path), '--libs', 'croniter,apscheduler,celery',
+                    *START, '--json', input=content if stdin else None)
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert [row['expr'] for row in report['expressions']] == ['0\t9  * * *', '0 10 * * *']
+    assert [row['groups'][0]['runs'] for row in report['expressions']] == [
+        ['2026-12-01T09:00:00+00:00'], ['2026-12-01T10:00:00+00:00'],
+    ]
+
+
 def test_unreadable_file_is_one_line_usage_error(tmp_path):
     missing = tmp_path / 'missing.txt'
     result = invoke('--file', str(missing), '--json')
