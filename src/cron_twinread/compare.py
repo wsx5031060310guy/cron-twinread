@@ -79,7 +79,9 @@ def _kind(a, x, first, start, zone):
         return 'runs_anyway'
     if first and _dst_explains(a, x, first, zone):
         return 'dst'
-    end = min(a[-1], x[-1])
+    # Both were asked for the same number of runs, so the shorter one has no more
+    # within the five-year search: whatever the longer one still has counts.
+    end = min(a[-1], x[-1]) if len(a) == len(x) else max(a, x, key=len)[-1]
     aa = {t for t in a if start < t <= end}
     xx = {t for t in x if start < t <= end}
     if xx < aa:

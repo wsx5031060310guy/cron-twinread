@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The note about `L`, `W`, `#` and `?` now also appears for six fields, and for a `?` in any field. `0 0 9 ? * MON` is rejected by npm cron because of the `?`, but only the note about the seconds field was shown; `? 9 * * *` had no note at all.
 - `--file` ignores a UTF-8 byte order mark at the start. It became part of the first expression, which the Python libraries then rejected and the Node libraries accepted.
 - The Node libraries no longer miss a run that is less than a millisecond after a `--from` before 1970. `* * * * * *` from `1969-12-31T23:59:57.9995Z` started at 23:59:59 instead of 23:59:58.
+- A reading that runs out within the five-year search is now labelled `fewer_runs` (and the other one `more_runs`) when the runs before that match. `0 0 29 2 TUE` from 2028-02-28 runs once in APScheduler and Celery, on 2028-02-29, and also on Tuesdays in February 2029 in the others; it was `different_times`.
 
 ## [0.3.1] - 2026-12-14
 
