@@ -114,6 +114,25 @@ def test_cron_accepts_leap_day_eight_years_away_but_still_rejects_impossible_dat
     assert impossible['status'] == 'rejects'
 
 
+@pytest.mark.parametrize('expr, start, expected', [
+    # Lord Howe turns back 30 minutes on Sunday 2027-04-04; cron-parser gets stuck looking for that day's run.
+    ('0 6 * * 0-7', '2027-04-01T00:00:00+11:00', ['2027-04-01', '2027-04-02', '2027-04-03']),
+    ('0 6 * * 7', '2027-03-20T00:00:00+11:00', ['2027-03-21', '2027-03-28']),
+])
+def test_cron_parser_keeps_runs_found_before_it_gets_stuck(expr, start, expected):
+    start = datetime.fromisoformat(start)
+    # The zero step is rejected before any run, and must stay a rejection.
+    entry = run_libraries([expr, '*/0 * * * *'], start, 'Australia/Lord_Howe', 5, ['cron-parser'],
+                          Path(__file__).parent)['cron-parser']
+    if entry['status'] == 'skipped':
+        skip_or_fail(entry['reason'])
+    found, zero_step = entry['results']
+    assert found['status'] == 'ok', found
+    assert [run.astimezone(start.tzinfo).isoformat() for run in found['runs']] == [
+        f'{day}T06:00:00+11:00' for day in expected]
+    assert zero_step['status'] == 'rejects'
+
+
 def skip_if_node_libraries_missing(readings):
     for library in LIBRARIES[3:]:
         if readings[library]['status'] == 'skipped':
