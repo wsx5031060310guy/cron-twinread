@@ -219,3 +219,26 @@ def test_day_fields_after_shared_run_in_repeated_hour_are_not_blamed_on_dst():
     assert group['libraries'] == ['cron-parser']
     assert group['first_diff'] == {'index': 1, 'a': '2027-02-01T01:30:00-05:00', 'x': '2026-11-02T01:30:00-05:00'}
     assert group['kind'] == 'more_runs'
+
+
+@pytest.mark.parametrize('expr, start, tz, second', [
+    # February 29 is a Sunday in 2032, then not again before the search ends in 2037.
+    ('0 0 29 2 0', '2032-02-28T00:00:00+05:30', 'Asia/Kolkata', '2033-02-06T00:00:00+05:30'),
+    # The same day with 7 for Sunday, which only croniter accepts: compared with Celery reading 0.
+    ('0 0 29 2 7', '2032-02-28T00:00:00+05:30', 'Asia/Kolkata', '2033-02-06T00:00:00+05:30'),
+    # 2100 is not a leap year, so 2096 has the last February 29 within five years.
+    ('0 0 29 2 WED', '2096-02-28T00:00:00+05:30', 'Asia/Kolkata', '2097-02-06T00:00:00+05:30'),
+    ('0 0 29 2 TUE', '2028-02-28T00:00:00+00:00', 'UTC', '2029-02-06T00:00:00+00:00'),
+], ids=['weekday_0', 'weekday_7', 'before_2100', 'utc'])
+def test_leap_day_reading_that_ends_early_skips_the_later_runs(expr, start, tz, second):
+    # croniter runs when either day field matches; Celery needs both, so it has only the first February 29.
+    start = dt(start)
+    either = run_libraries([expr], start, tz, 5, ['croniter'])['croniter']['results'][0]
+    both = run_libraries([expr.replace('7', '0')], start, tz, 5, ['celery'])['celery']['results'][0]
+    assert len(either['runs']) == 5 and both['runs'] == either['runs'][:1]
+    group = compare_expression(expr, {'croniter': either, 'celery': both}, start, tz)['groups'][1]
+    assert group['kind'] == 'fewer_runs'
+    assert group['first_diff'] == {'index': 1, 'a': second, 'x': None}
+    # With the shorter reading as group A, the other one runs more.
+    group = compare_expression(expr, {'croniter': both, 'celery': either}, start, tz)['groups'][1]
+    assert group['kind'] == 'more_runs'

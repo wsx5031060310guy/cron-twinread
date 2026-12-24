@@ -95,7 +95,7 @@ Each expression is compared independently, considering only available libraries 
 | `never_runs` | x is an empty list | accepted, but never runs |
 | `runs_anyway` | a is an empty list, x has at least one run | runs where A never runs |
 | `dst` | the earlier of the two timestamps at the first difference (or the only one) falls between the start of the span affected by a UTC offset change in `--tz` (the change minus the size of the shift) and 26 hours after the change. Readings that already disagree before that span are not explained by the change. In addition, either that timestamp is in the skipped or repeated hour (within the size of the shift on either side of the change) and both readings have a run in that hour, or the two readings are equal once runs in such spans are left out, through `min(last of a, last of x)`; otherwise they read the fields differently | differs around a DST change |
-| `fewer_runs` | the window is "after the starting point through `min(last of a, last of x)` (inclusive)". Within the window, x's timestamps are a proper subset of a's | skips runs A has |
+| `fewer_runs` | the window is "after the starting point through `min(last of a, last of x)` (inclusive)"; if one reading has fewer runs, it has no more within the search ceiling, so the window goes through the last run of the longer one instead. Within the window, x's timestamps are a proper subset of a's | skips runs A has |
 | `more_runs` | within the window, a's timestamps are a proper subset of x's | runs at times A does not |
 | `different_times` | none of the above hold | runs at different times |
 
