@@ -79,6 +79,41 @@ def test_celery_respects_cutoff_between_whole_minutes():
     assert all(value == runs['croniter'] for value in runs.values())
 
 
+def test_cron_search_horizon_follows_start_not_today():
+    # npm cron stops looking 8 years after today. Starts past that must not read as rejections.
+    start = datetime.fromisoformat('2095-12-31T00:00:00+00:00')
+    expected = {
+        # April, June, September and November have no 31st.
+        '0 0 31 3-6 *': ['2096-03-31', '2096-05-31', '2097-03-31', '2097-05-31', '2098-03-31'],
+        # Either day field matches: 2096-01-31 is a Tuesday, the rest are Mondays.
+        '0 0 31 * 1': ['2096-01-02', '2096-01-09', '2096-01-16', '2096-01-23', '2096-01-30', '2096-01-31'],
+        '0 0 * * 0': ['2096-01-01', '2096-01-08', '2096-01-15', '2096-01-22', '2096-01-29'],
+        '0 0 * * 7': ['2096-01-01', '2096-01-08', '2096-01-15', '2096-01-22', '2096-01-29'],
+        # 2100 is not a leap year, so no run is within the five-year search after the first.
+        '0 0 29 2 *': ['2096-02-29'],
+    }
+    # Reversed order: the clock moved for cron must not leak into the libraries read after it.
+    readings = run_libraries(list(expected), start, 'UTC', 6, ['cron', 'croner', 'cron-parser', 'croniter'],
+                             Path(__file__).parent)
+    skip_if_node_libraries_missing(readings)
+    for name, entry in readings.items():
+        for (expr, days), result in zip(expected.items(), entry['results']):
+            assert result['status'] == 'ok', (name, expr, result)
+            assert [run.date().isoformat() for run in result['runs']][:len(days)] == days, (name, expr)
+
+
+def test_cron_accepts_leap_day_eight_years_away_but_still_rejects_impossible_date():
+    # The next February 29 after 2096 is in 2104: accepted, but outside the five-year search.
+    start = datetime.fromisoformat('2096-02-29T23:30:00+09:00')
+    entry = run_libraries(['0 23 29 2 *', '0 0 31 2 *'], start, 'Asia/Tokyo', 5, ['cron'],
+                          Path(__file__).parent)['cron']
+    if entry['status'] == 'skipped':
+        skip_or_fail(entry['reason'])
+    leap_day, impossible = entry['results']
+    assert leap_day == {'status': 'ok', 'runs': []}
+    assert impossible['status'] == 'rejects'
+
+
 def skip_if_node_libraries_missing(readings):
     for library in LIBRARIES[3:]:
         if readings[library]['status'] == 'skipped':

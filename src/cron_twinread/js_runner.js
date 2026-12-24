@@ -1,12 +1,33 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const {createRequire} = require('module');
 const request = JSON.parse(fs.readFileSync(0, 'utf8'));
 const output = {};
 const limitDate = new Date(request.start);
 if (limitDate.getUTCMonth() === 1 && limitDate.getUTCDate() === 29) limitDate.setUTCDate(28);
 limitDate.setUTCFullYear(limitDate.getUTCFullYear() + 5);
 const limit = limitDate.getTime();
+
+// cron gives up 8 years after today, wherever the search starts, so a later start looks like a rejection.
+// Move the clock of the luxon it uses up to the search start (plus a day, as it compares local time as UTC).
+function cronNextDate(cronTime, current, resolved) {
+  let settings;
+  try {
+    settings = createRequire(resolved)('luxon').Settings;
+  } catch (_) {
+    return cronTime.getNextDateFrom(current, request.tz).toJSDate();
+  }
+  const now = settings.now;
+  const searchFrom = Math.max(Date.now(), current.getTime() + 24 * 60 * 60 * 1000);
+  settings.now = () => searchFrom;
+  try {
+    return cronTime.getNextDateFrom(current, request.tz).toJSDate();
+  } finally {
+    settings.now = now;
+  }
+}
+
 for (const name of request.libraries) {
   let resolved;
   try {
@@ -52,7 +73,7 @@ for (const name of request.libraries) {
         dates = [];
         for (let i = 0; i < request.count; i++) {
           try {
-            current = cronTime.getNextDateFrom(current, request.tz).toJSDate();
+            current = cronNextDate(cronTime, current, resolved);
           } catch (error) {
             if (dates.length && String(error.message || error).includes('No execution date was found in the next 8 years.')) break;
             throw error;
