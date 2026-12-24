@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A difference that starts before a DST change is no longer labelled `dst` just because the change is less than 26 hours away. For example, `30 2 * * 1-5` in `America/New_York` from 2026-03-06 differs on Saturday because APScheduler numbers weekdays from Monday; it is now `different_times`.
 - A difference caused by the day fields is no longer labelled `dst` just because its first run falls in the repeated hour or the day after. For example, `30 1 31 * MON` in `America/New_York` from 2026-10-31 12:00 skips November's missing 31st and differs on Monday 2026-11-02 because some libraries need both day fields to match; it is now `more_runs` or `fewer_runs`.
+- npm cron no longer appears to reject valid expressions, or to stop early, when `--from` is far ahead. It stops searching 8 years after today, not after the start, so `0 0 31 1 *` from 2031-12-31 lost its runs from 2035 on, and `0 0 31 * MON`, `0 0 * * 0` and `0 0 * * 7` from 2040 were listed as rejected. The 8 years now count from the search start.
 
 ## [0.3.1] - 2026-12-14
 
