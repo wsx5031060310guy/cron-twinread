@@ -61,7 +61,14 @@ for (const name of request.libraries) {
         const parser = module.CronExpressionParser.parse(expr, {currentDate: new Date(request.start), tz: request.tz});
         dates = [];
         for (let i = 0; i < request.count; i++) {
-          const next = parser.next().toDate().getTime();
+          let next;
+          try {
+            next = parser.next().toDate().getTime();
+          } catch (error) {
+            // It accepted the expression and ran, then got stuck (Lord Howe's 30-minute DST change does this).
+            if (dates.length && String(error.message || error).includes('loop limit exceeded')) break;
+            throw error;
+          }
           if (next > limit) break;
           dates.push(next);
         }
