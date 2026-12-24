@@ -45,6 +45,23 @@ def test_stdin_file_reads_multiple_expressions(tmp_path):
     assert [row['expr'] for row in report['expressions']] == ['0 7 * * *', '0 8 * * *']
 
 
+@pytest.mark.parametrize('stdin', [False, True], ids=['file', 'stdin'])
+def test_file_line_with_any_field_separator_is_one_expression(tmp_path, stdin):
+    # Every library splits fields on these, so only a line ending may separate expressions.
+    lines = ['0\t9 \t *  *\tMon-Fri', '0\f9 * jan Mon-Fri', '0\v9 * JAN mon-FRI']
+    content = '\n'.join(lines) + '\n'
+    path = tmp_path / 'schedules.txt'
+    path.write_text(content, encoding='utf-8')
+    result = invoke('--file', '-' if stdin else str(path), '--libs', 'croniter,apscheduler,celery',
+                    *START, '--json', input=content if stdin else None)
+    assert result.returncode == 0, result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert [row['expr'] for row in report['expressions']] == lines
+    assert [row['groups'][0]['runs'] for row in report['expressions']] == [
+        ['2026-12-01T09:00:00+00:00'], ['2027-01-01T09:00:00+00:00'], ['2027-01-01T09:00:00+00:00'],
+    ]
+
+
 def test_unreadable_file_is_one_line_usage_error(tmp_path):
     missing = tmp_path / 'missing.txt'
     result = invoke('--file', str(missing), '--json')

@@ -1,6 +1,7 @@
 """Command line interface for cron-twinread."""
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -48,7 +49,8 @@ def _file_expressions(path, parser):
             encoding='utf-8', errors='surrogateescape')
     except (OSError, UnicodeError, ValueError) as exc:
         parser.value_error(f'cannot read --file {path}: {exc}')
-    return [line.strip() for line in content.splitlines() if line.strip()]
+    # Not splitlines(): it also splits at \f and \v, which separate fields.
+    return [line.strip() for line in re.split(r'[\r\n]', content) if line.strip()]
 
 
 def _node_accepts_zone(name):

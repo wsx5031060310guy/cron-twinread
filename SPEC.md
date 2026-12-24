@@ -106,7 +106,7 @@ Each expression is compared independently, considering only available libraries 
 | Code | Condition | Description text |
 |---|---|---|
 | `day_fields_both_set` | 5 fields, neither field 3 nor field 5 is `*` or `?` | day-of-month and day-of-week are both restricted: classic cron runs when either matches, some libraries need both |
-| `numeric_weekday` | 5 fields, field 5 contains a digit | day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7 |
+| `numeric_weekday` | 5 fields, field 5 contains a digit, not counting a `#n` or `/n` right after a weekday name (`MON#1`, `MON-FRI/2`) | day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7 |
 | `six_fields` | 6 fields | six fields: libraries disagree on whether the extra field is seconds first, seconds last, or an error |
 | `alias` | starts with `@` | @ aliases are not supported everywhere |
 | `extended_syntax` | 5 fields, field 3 contains `L`, `W`, or `?`, or field 5 contains `L`, `#`, or `?` (case-insensitive) | L, W, # and ? are extensions; not every library accepts them |

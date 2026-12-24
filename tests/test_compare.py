@@ -58,6 +58,18 @@ def test_notes():
         assert code in [n['code'] for n in report['notes']]
 
 
+@pytest.mark.parametrize('weekday, numeric', [
+    # Only names pick the days; the number is a step or which one in the month.
+    ('Mon#1', False), ('Mon-Fri/2', False), ('mon,WED/2', False), ('SUN/2', False),
+    # A number picks a day, or the step counts from the library's own first weekday.
+    ('0', True), ('7', True), ('Mon,7', True), ('Mon#1,0', True), ('1-Fri/2', True), ('Mon-5/2', True), ('5#2', True), ('*/2', True),
+])
+def test_numeric_weekday_note_ignores_numbers_after_a_weekday_name(weekday, numeric):
+    report = compare_expression(f'0 0 * * {weekday}', {'croniter': reading(), 'celery': {'status': 'rejects', 'error': 'bad'}},
+                                dt('2026-01-01T00:00:00Z'), 'UTC')
+    assert ('numeric_weekday' in [note['code'] for note in report['notes']]) is numeric
+
+
 def test_first_diff_reports_extra_run_after_matching_prefix():
     common = ['2026-01-01T01:00:00Z', '2026-01-01T02:00:00Z']
     report = compare_expression('* * * * *', {
