@@ -114,6 +114,23 @@ def test_extended_syntax_note_ignores_case():
     assert 'extended_syntax' in [note['code'] for note in report['notes']]
 
 
+@pytest.mark.parametrize('expr, extended', [
+    # Quartz style, seconds first: npm cron rejects the ?, cron-parser and croner accept it.
+    ('0 0 9 ? * MON', True), ('0 0 9 1 * ?', True), ('0\t0  9\t?\t* \tMON', True),
+    ('0 0 9 L * *', True), ('0 0 9 15w * *', True), ('0 0 9 * * MON#1', True), ('0 0 9 * * 5l', True),
+    # ? outside the day fields is not accepted everywhere either.
+    ('? 9 * * *', True), ('0\t?\t*\t*\t*', True), ('? 0 9 * * *', True),
+    # The L in JUL and the W in WED are only names.
+    ('0 0 9 1 JUL *', False), ('0 0 9 * * WED', False), ('0 0 9 * * *', False), ('0 0 1 JUL WED', False),
+])
+def test_extended_syntax_note_covers_six_fields_and_any_question_mark(expr, extended):
+    report = compare_expression(expr, {'cron-parser': reading('2026-12-07T09:00:00Z'), 'cron': {'status': 'rejects', 'error': 'bad'}},
+                                dt('2026-12-01T00:00:00Z'), 'UTC')
+    codes = [note['code'] for note in report['notes']]
+    assert ('extended_syntax' in codes) is extended
+    assert ('six_fields' in codes) is (len(expr.split()) == 6)
+
+
 def new_york_kind(expr, start, library):
     start = dt(start)
     results = run_libraries([expr], start, 'America/New_York', 5, ['croniter', 'apscheduler', 'celery'])

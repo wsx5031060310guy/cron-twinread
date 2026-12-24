@@ -137,3 +137,17 @@ def skip_if_node_libraries_missing(readings):
     for library in LIBRARIES[3:]:
         if readings[library]['status'] == 'skipped':
             skip_or_fail(f"{library}: {readings[library]['reason']}")
+
+
+@pytest.mark.parametrize('expr, start, expected', [
+    ('* * * * * *', '1969-12-31T23:59:57.999500+00:00', ['1969-12-31T23:59:58+00:00', '1969-12-31T23:59:59+00:00']),
+    ('* * * * *', '1969-12-31T23:57:59.999500+00:00', ['1969-12-31T23:58:00+00:00', '1969-12-31T23:59:00+00:00']),
+], ids=['six_fields', 'five_fields'])
+def test_fractional_start_before_1970_keeps_the_next_run(expr, start, expected):
+    # The start is sent to Node in whole milliseconds. Rounding it up moved it onto the next run, which was then skipped.
+    results = run_libraries([expr], datetime.fromisoformat(start), 'UTC', 2,
+                            ['croniter', 'cron-parser', 'croner', 'cron'], Path(__file__).parent)
+    for name, entry in results.items():
+        if entry['status'] == 'skipped':
+            skip_or_fail(f"{name}: {entry['reason']}")
+        assert [run.isoformat() for run in entry['results'][0]['runs']] == expected, name

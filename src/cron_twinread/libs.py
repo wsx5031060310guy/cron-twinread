@@ -1,5 +1,6 @@
 """Adapters for the six schedulers."""
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -146,7 +147,8 @@ def run_libraries(expressions, start, tz, count, selected=None, search_path=None
         if not node:
             reason = 'node not found'
         else:
-            payload = {'expressions': expressions, 'start': int(start.timestamp() * 1000),
+            # Round down: int() rounds up before 1970, which can land on the next run and skip it.
+            payload = {'expressions': expressions, 'start': math.floor(start.timestamp() * 1000),
                        'tz': tz, 'count': count, 'libraries': node_names,
                        'searchPaths': [str(search_path or Path.cwd()), str(cache_dir())]}
             try:

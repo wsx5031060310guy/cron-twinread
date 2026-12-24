@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - cron-parser no longer appears to reject an expression it has already found runs for. It gets stuck (`loop limit exceeded`) on the day `Australia/Lord_Howe` turns back 30 minutes, so `0 6 * * 0-7` from 2027-04-01 was listed as rejected although it has runs on April 1, 2 and 3. Those runs are now kept, as they already are for npm cron.
 - The note about numeric weekdays no longer appears when only names pick the days. `0 0 * * Mon#1` and `0 0 * * Mon-Fri/2` were explained by how libraries number Sunday, although their number is an occurrence or a step.
 - `--file` no longer splits one expression into two at a form feed or vertical tab. The libraries accept both between fields, so the same expression gave a different report as an argument. Only line endings separate expressions now.
+- The note about `L`, `W`, `#` and `?` now also appears for six fields, and for a `?` in any field. `0 0 9 ? * MON` is rejected by npm cron because of the `?`, but only the note about the seconds field was shown; `? 9 * * *` had no note at all.
+- `--file` ignores a UTF-8 byte order mark at the start. It became part of the first expression, which the Python libraries then rejected and the Node libraries accepted.
+- The Node libraries no longer miss a run that is less than a millisecond after a `--from` before 1970. `* * * * * *` from `1969-12-31T23:59:57.9995Z` started at 23:59:59 instead of 23:59:58.
 
 ## [0.3.1] - 2026-12-14
 

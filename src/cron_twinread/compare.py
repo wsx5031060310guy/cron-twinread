@@ -102,7 +102,8 @@ def _notes(expr):
         codes.append('six_fields')
     if expr.lstrip().startswith('@'):
         codes.append('alias')
-    if len(fields) == 5 and (re.search(r'[LW?]', fields[2], re.I) or re.search(r'[L#?]', fields[4], re.I)):
+    # From the end, so that six fields are read seconds first, as in the Quartz style that uses these.
+    if len(fields) in (5, 6) and ('?' in expr or re.search(r'[LW]', fields[-3], re.I) or re.search(r'[L#]', fields[-1], re.I)):
         codes.append('extended_syntax')
     return [{'code': code, 'text': NOTE_TEXT[code]} for code in codes]
 
