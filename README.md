@@ -81,6 +81,81 @@ DIFF  30 2 * * *  2 different readings
 1 of 1 expressions read differently.
 ```
 
+## Check a crontab file
+
+`--crontab` reads a real crontab, with its comments, settings and commands, and reports each schedule by line number. It needs a version newer than 0.3.1; 0.3.1 and earlier do not have it. (The output below comes from the unreleased code, which still calls itself 0.3.1.)
+
+```console
+$ cat crontab.txt
+# nightly jobs
+SHELL=/bin/bash
+0 3 * * * /usr/local/bin/backup.sh
+0 0 1 * MON /usr/local/bin/report.sh
+CRON_TZ=Asia/Tokyo
+@weekly /usr/local/bin/rotate.sh
+@reboot /usr/local/bin/warm-cache.sh
+$ cron-twinread --crontab crontab.txt --from 2026-12-01T00:00:00Z
+cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each
+read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
+skipped: none
+
+line 3: SAME  0 3 * * *
+     Tue 2026-12-01 03:00, Wed 2026-12-02 03:00, Thu 2026-12-03 03:00, ...
+
+line 4: DIFF  0 0 1 * MON  2 different readings
+  A  croniter, cron-parser, croner, cron
+     Mon 2026-12-07 00:00, Mon 2026-12-14 00:00, Mon 2026-12-21 00:00, ...
+  B  apscheduler, celery  -- skips runs A has
+     Mon 2027-02-01 00:00, Mon 2027-03-01 00:00, Mon 2027-11-01 00:00, ...
+     first differs at run 1: A has Mon 2026-12-07 00:00, this has Mon 2027-02-01 00:00
+  note: day-of-month and day-of-week are both restricted: classic cron runs when either matches, some libraries need both
+
+line 6: DIFF  @weekly (0 0 * * 0)  CRON_TZ=Asia/Tokyo  2 different readings
+  A  croniter, celery, cron-parser, croner, cron
+     Sun 2026-12-06 00:00+09:00, Sun 2026-12-13 00:00+09:00, Sun 2026-12-20 00:00+09:00, ...
+  B  apscheduler  -- runs at different times
+     Mon 2026-12-07 00:00+09:00, Mon 2026-12-14 00:00+09:00, Mon 2026-12-21 00:00+09:00, ...
+     first differs at run 1: A has Sun 2026-12-06 00:00+09:00, this has Mon 2026-12-07 00:00+09:00
+  note: day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7
+
+2 of 3 expressions read differently.
+Read 3 schedules; skipped 4 lines (1 comment, 2 environment, 1 @reboot).
+@reboot has no fixed time, so it is not compared: line 7.
+```
+
+This exits with code 1, because two schedules are read differently. `--crontab -` reads stdin:
+
+```console
+$ cat crontab.txt | cron-twinread --crontab - --from 2026-12-01T00:00:00Z
+```
+
+The tool only reads the file or stdin you give it. It never runs a command from it and never looks for the system's own crontabs. To check yours, save the output of `crontab -l` to a file first.
+
+- **Commands are not printed**, because they can contain passwords; the report gives line numbers instead. `--show-commands` adds them, so do not use it where the output is kept or shared, such as a CI log.
+- **Time zones:** `CRON_TZ=` sets the time zone of the lines below it, until the next `CRON_TZ=`. Lines without one, or below an empty `CRON_TZ=`, use `--tz`. `TZ=` only changes the environment of the commands, not when they run, so it does not affect the report. `CRON_TZ=` is a feature of cronie (Fedora, RHEL); check that your cron supports it. A `--from` without an offset is always read in `--tz`.
+- **@ names:** `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly` and `@annually` are replaced by their five fields before the comparison, and the report shows both. `@reboot` has no fixed time, so it is listed as skipped.
+- **Malformed lines**, such as one with fewer than five fields or without a command, are listed on stderr with their line number and the reason. The other lines are still compared, and the exit code is 3.
+- **A file without any schedule** to compare is an error with exit code 3, not a pass.
+
+`/etc/crontab` and the files in `/etc/cron.d` have a user name before the command. Add `--system` for those:
+
+```console
+$ cat system.txt
+0 3 * * * root /usr/local/bin/backup.sh
+$ cron-twinread --crontab system.txt --system --from 2026-12-01T00:00:00Z
+cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each
+read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
+skipped: none
+
+line 1: SAME  0 3 * * *
+     Tue 2026-12-01 03:00, Wed 2026-12-02 03:00, Thu 2026-12-03 03:00, ...
+
+0 of 1 expressions read differently.
+Read 1 schedule; skipped 0 lines.
+```
+
+Without `--system`, a file that looks like this format only gets a warning on stderr; the tool does not guess.
+
 ## Install
 
 Requires Python 3.11 or newer. Comparing the Node libraries also requires Node.js 18 or newer. `--install-js` requires npm and network access; the Python-only comparison does not. If `uv tool install` warns that its bin directory is not on `PATH`, run `uv tool update-shell` and start a new shell.
@@ -107,17 +182,21 @@ skipped: cron-parser, croner, cron — not installed; run: cron-twinread --insta
 ```text
 cron-twinread [EXPR ...] [--file PATH] [--from ISO8601] [--tz NAME] [--count N] [--libs LIST] [--json] [--install-js] [--version]
 cron-twinread --install-js
+cron-twinread --crontab PATH [--system] [--show-commands] [OPTION ...]
 ```
 
 | Option | Meaning |
 |---|---|
-| `EXPR ...` | Cron expressions to compare; at least one expression must come from arguments or `--file`, unless `--install-js` is used alone. |
+| `EXPR ...` | Cron expressions to compare; at least one expression must come from arguments or `--file`, unless `--crontab` is given or `--install-js` is used alone. |
 | `--file PATH` | Read one expression per nonblank line, stripping surrounding whitespace. `--file -` reads stdin. File expressions follow positional expressions in the report. |
+| `--crontab PATH` | Read the schedules of a crontab file and report them by line number; see [Check a crontab file](#check-a-crontab-file). `--crontab -` reads stdin. Cannot be combined with `EXPR` or `--file`. Not in 0.3.1. |
+| `--system` | The `--crontab` file is in the `/etc/crontab` format, with a user name before the command. |
+| `--show-commands` | Include the commands of the `--crontab` file in the report (and the user names, with `--system`). They can contain passwords. |
 | `--from ISO8601` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
 | `--tz NAME` | IANA time zone the schedule runs in. Default `UTC`. |
 | `--count N` | Runs to compute per library, 1 to 20. Default 5. A library lists fewer when it has no more within five years of the start. |
 | `--libs LIST` | Comma-separated subset of `croniter,apscheduler,celery,cron-parser,croner,cron`. Defaults to all six. Names are case-sensitive; spaces around them and repeated names are ignored, and the report always uses this order. |
-| `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. |
+| `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. With `--crontab`, each expression also has `line`, `source` (the schedule as written) and `tz`; `summary` has `schedules`, `skipped_lines` and `malformed_lines`; and `crontab` has the details. |
 | `--install-js` | Install the pinned Node libraries into the cache using npm. Can be run without an expression; with expressions, it installs first and then compares. The npm command and its output go to stderr. |
 | `--version` | Print `cron-twinread 0.3.1` and exit. |
 | `-h`, `--help` | Show usage and option descriptions. |
@@ -127,7 +206,8 @@ For a saved list or a pipeline, use `cron-twinread --file schedules.txt` or
 files, invalid library names, invalid time zones, invalid `--from` values, and a
 `--count` outside 1 to 20 produce a one-line `cron-twinread: error: …` message on
 stderr with exit code 3. Unknown options, a missing option value, a `--count` that
-is not an integer, and a run without any expression also print usage. `--libs` accepts
+is not an integer, a run without any expression, and `--crontab` combined with `EXPR` or
+`--file` also print usage. `--libs` accepts
 `croniter,apscheduler,celery,cron-parser,croner,cron`; an unknown name reports that name and the available choices.
 
 Runs are compared as UTC instants and shown in `--tz`. Library versions are printed every time, because an upgrade can change the result. A library that rejects an expression counts as one more reading, so if all six reject it, they agree.
@@ -137,7 +217,7 @@ Runs are compared as UTC instants and shown in `--tz`. Library versions are prin
 | 0 | At least two libraries ran, and every expression got one reading; also `--help`, `--version`, and a successful `--install-js` without expressions |
 | 1 | At least one expression was read differently |
 | 2 | Fewer than two libraries were available; text output says `INCONCLUSIVE`, and JSON `expressions` is empty (`summary.expressions` still counts the inputs) |
-| 3 | Bad arguments, or `--install-js` failed |
+| 3 | Bad arguments, or `--install-js` failed; with `--crontab`, also a malformed line (the other lines are still reported), an unknown `CRON_TZ`, or no schedule at all |
 
 ## Agent skill
 

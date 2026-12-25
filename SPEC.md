@@ -9,8 +9,11 @@ Users: teams whose schedules are written for one library and actually run on ano
 ## Scope
 
 **In scope:**
-- Command `cron-twinread [EXPR ...]`, options (at least one expression must come from arguments or `--file`, unless `--install-js` is used alone):
+- Command `cron-twinread [EXPR ...]`, options (at least one expression must come from arguments or `--file`, unless `--crontab` is given or `--install-js` is used alone):
   - `--file PATH`: read one expression per nonblank line, stripping surrounding whitespace and ignoring a leading UTF-8 byte order mark; `-` reads stdin. File expressions follow positional ones.
+  - `--crontab PATH`: read the schedules of a crontab file; `-` reads stdin. Cannot be combined with expressions or `--file` (exit code 3). See "Crontab files".
+  - `--system`: the `--crontab` file has a user name before the command (`/etc/crontab` format).
+  - `--show-commands`: include commands in the `--crontab` report.
   - `--from ISO8601`: starting point. If no timezone is specified, treat it as local time in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Defaults to the current time (UTC, seconds truncated). Supported UTC years are 0002–9993.
   - `--tz NAME`: IANA timezone name, default `UTC`.
   - `--count N`: number of runs to compute per library, 1–20, default 5.
@@ -25,7 +28,7 @@ Users: teams whose schedules are written for one library and actually run on ano
 **Out of scope (v1):**
 - Kubernetes CronJob, GitHub Actions, systemd timer, Vixie cron itself: there is no way to query them locally for the next run time. Document this in the README.
 - node-schedule (uses cron-parser 4.x internally), node-cron.
-- Reading crontab files (`--file` takes bare expressions, not crontab lines with commands), MCP server, auto-fixing expressions.
+- Finding or reading the system's own crontabs, running anything in a crontab, MCP server, auto-fixing expressions.
 
 ## Package
 
@@ -37,6 +40,7 @@ Users: teams whose schedules are written for one library and actually run on ano
   - `src/cron_twinread/libs.py`: adapters for the six libraries, availability and version detection, `--install-js`.
   - `src/cron_twinread/js_runner.js`: Node-side script (shipped as package data; already configured in `pyproject.toml`).
   - `src/cron_twinread/compare.py`: grouping, difference kinds, notes, report data structures.
+  - `src/cron_twinread/crontab.py`: splits a crontab file into schedules, skipped lines and malformed lines.
   - `src/cron_twinread/cli.py`: argparse, text and JSON output, exit codes.
   - `src/cron_twinread/__init__.py`
 - Pre-prepared files (do not modify):
@@ -82,6 +86,24 @@ Each available library returns one result per expression:
 - Print the command to be executed first, then run it (without a shell): `npm install --prefix <cache-dir> --ignore-scripts --no-audit --no-fund cron-parser@5.10.7 croner@11.1.0 cron@4.4.2`.
 - On success, exit with code 0 if no expressions were given; otherwise proceed to comparison. If `npm` is not found or installation fails, exit with code 3.
 
+## Crontab files
+
+`--crontab` was added after 0.3.1. `--file` still takes bare expressions. The file is only read; nothing in it is executed.
+
+- Only a newline ends a line. Spaces, tabs and a carriage return around a line are dropped, as is a leading UTF-8 byte order mark. Bytes that are not UTF-8 are accepted. Line numbers start at 1 and count every line.
+- Each line is the first of these that matches:
+  1. Blank, or a comment (the first character is `#`): skipped. A `#` or `%` later in a line belongs to the command.
+  2. `NAME=value`, with optional spaces around `=` and optional quotes around either side: an environment setting, skipped.
+  3. A schedule: five fields separated by spaces or tabs, or an `@` name, followed by a command. With `--system`, a user name comes before the command.
+  4. Anything else is malformed.
+- A field may contain digits, `* ? , / - # ~`, `L`, `W`, `H`, and English month and weekday names. Any other word is not a field, so the line is malformed. This keeps pieces of a command out of the report. Whether the values make sense is left to the libraries.
+- `CRON_TZ` applies to the lines below it until the next `CRON_TZ`; an empty value goes back to `--tz`. `TZ` only affects commands and is ignored. An unknown `CRON_TZ` ends the run with exit code 3 and its line number. All schedules start from the same instant; `--from` without an offset is read in `--tz`. A library that is skipped in one time zone is skipped for the whole report.
+- `@hourly`, `@daily`, `@midnight`, `@weekly`, `@monthly`, `@yearly` and `@annually` are replaced by five fields (`@weekly` is `0 0 * * 0`) before the comparison. `@reboot` is skipped and its line listed. Names are lower case, as in cron.
+- Malformed lines are listed on stderr as `cron-twinread: error: --crontab line N: <reason>`. The other lines are compared, and the exit code is 3 whatever the comparison finds.
+- A file with no schedule to compare prints only an error and exits with 3.
+- Without `--system`, a warning on stderr points out a file that looks like the system format: its path is `/etc/crontab` or in `/etc/cron.d`, or a command starts with a common system account such as `root`. The file is still read as a user crontab.
+- Commands, user names and setting values are never printed, on stdout or stderr, unless `--show-commands` is given. The one exception is the name in an unknown `CRON_TZ`, if it is a single word.
+
 ## Comparison
 
 Each expression is compared independently, considering only available libraries (skipped ones are excluded).
@@ -121,7 +143,7 @@ Each expression is compared independently, considering only available libraries 
 | 0 | At least 2 libraries available, every expression is `same` (all rejecting also counts as same); also `--help`, `--version`, and a successful `--install-js` without expressions |
 | 1 | At least 2 libraries available, at least one expression is `differ` |
 | 2 | Fewer than 2 libraries available, cannot compare |
-| 3 | Argument error: no expressions (and no `--install-js`), unreadable `--file`, invalid `--from` format, nonexistent local time or unsupported year, nonexistent timezone, unrecognized name in `--libs`, `--count` out of range, or `--install-js` failed. argparse errors must also exit with 3, not 2 |
+| 3 | Argument error: no expressions (and no `--install-js`), unreadable `--file` or `--crontab`, a crontab with a malformed line, an unknown `CRON_TZ` or no schedule, invalid `--from` format, nonexistent local time or unsupported year, nonexistent timezone, unrecognized name in `--libs`, `--count` out of range, or `--install-js` failed. argparse errors must also exit with 3, not 2 |
 
 ## Output
 
@@ -155,6 +177,7 @@ SAME  0 9 * * MON-FRI
 - `skipped:` merges library names sharing the same reason with commas and displays them as `names — reason`, separating different reasons with semicolons. When Node libraries are not installed, shorten it to `cron-parser, croner, cron — not installed; run: cron-twinread --install-js` without repeating the install hint; if nothing is skipped, print `none`. In JSON, keep the full original `reason`.
 - Print the expression verbatim after `DIFF`/`SAME`.
 - With fewer than two libraries available, print `INCONCLUSIVE` instead of `SAME` and end with `Fewer than two libraries available; comparison inconclusive.`
+- With `--crontab`, each expression starts with `line N: `. An `@` name is printed as `@weekly (0 0 * * 0)`, and `CRON_TZ=<name>` follows when the time zone is not `--tz`; its times are in that time zone. `--show-commands` adds a `  command: ` line, after a `  user: ` line with `--system`. The report ends with `Read 3 schedules; skipped 4 lines (1 comment, 2 environment, 1 @reboot).` and then the line numbers of `@reboot` and malformed lines, if any.
 
 ### JSON (`--json`)
 
@@ -180,6 +203,10 @@ SAME  0 9 * * MON-FRI
 - `summary.exit_code` matches the process exit code. With fewer than two libraries available (exit code 2), `expressions` is `[]`, while `summary.expressions` still counts the inputs.
 - `libraries` are in standard order, with `status` set to `ok` or `skipped`.
 - Timestamps are always ISO 8601 converted to `--tz`, including the UTC offset. For rejecting groups, `runs` is `null` and `errors` is `{name: message}`; for other groups, `errors` is `{}`. For group A and groups without `first_diff`, `first_diff` is `null`.
+- With `--crontab` only:
+  - Each expression also has `line`, `source` (the schedule as written; `expr` has the five fields) and `tz`. `--show-commands` adds `command`, and `user` with `--system`.
+  - `summary` also has `schedules`, `skipped_lines` and `malformed_lines`; together they add up to the lines in the file.
+  - `crontab` is `{"skipped": {"blank": 0, "comment": 1, "environment": 2, "reboot": 1}, "reboot_lines": [7], "malformed": [{"line": 9, "reason": "..."}]}`.
 
 ## Tests
 
@@ -187,6 +214,7 @@ SAME  0 9 * * MON-FRI
 - Celery reference implementation: write a minute-by-minute `is_due` version in the tests and compare it against the implementation on at least `dst_gap`, `dst_fold`, and `first_monday`.
 - `tests/test_compare.py`: test grouping, group ordering, every difference kind, `first_diff`, and every note using synthetic data.
 - `tests/test_cli.py`: exit codes 0, 1, 2, 3; verbatim comparison of text output for `0 0 1 * MON` (excluding the versions line); JSON structure; invalid `--libs` name, invalid timezone, and `--count 0` all returning 3; `--from` without a timezone using `--tz`.
+- `tests/test_crontab.py`: crontab parsing, time zones, exit codes, and that commands are not printed. `tests/cli_baseline.json` holds output recorded with 0.3.1; expressions and `--file` must keep producing it byte for byte.
 - CI (`.github/workflows/test.yml`): `ubuntu-24.04`, Python 3.11 and 3.13, Node 24, `npm ci --prefix tests --ignore-scripts`, `uv run pytest -q -rs`. All libraries are installed in this environment, so there should be no skips.
 - Publishing (`.github/workflows/publish.yml`): on GitHub release publication, upload to PyPI using Trusted Publishing (environment `pypi`, `id-token: write`), running tests before uploading. Use these exact Actions versions: `actions/checkout@v7.0.1`, `actions/setup-node@v7.2.0`, `astral-sh/setup-uv@v10.4.2`, `pypa/gh-action-pypi-publish@v1.14.3`.
 
