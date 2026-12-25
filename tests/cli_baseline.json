@@ -1,0 +1,200 @@
+[
+  {
+    "id": "expr-differ-text",
+    "args": [
+      "0 0 1 * MON",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery"
+    ],
+    "file": null,
+    "returncode": 1,
+    "stdout": "cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each\nread by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0\nskipped: none\n\nDIFF  0 0 1 * MON  2 different readings\n  A  apscheduler, celery\n     Mon 2027-02-01 00:00, Mon 2027-03-01 00:00, Mon 2027-11-01 00:00, ...\n  B  croniter  -- runs at times A does not\n     Mon 2026-12-07 00:00, Mon 2026-12-14 00:00, Mon 2026-12-21 00:00, ...\n     first differs at run 1: A has Mon 2027-02-01 00:00, this has Mon 2026-12-07 00:00\n  note: day-of-month and day-of-week are both restricted: classic cron runs when either matches, some libraries need both\n\n1 of 1 expressions read differently.\n",
+    "stderr": ""
+  },
+  {
+    "id": "expr-differ-json",
+    "args": [
+      "0 0 1 * MON",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery",
+      "--json"
+    ],
+    "file": null,
+    "returncode": 1,
+    "stdout": "{\n  \"tool\": \"cron-twinread\",\n  \"version\": \"0.3.1\",\n  \"from\": \"2026-12-01T00:00:00+00:00\",\n  \"tz\": \"UTC\",\n  \"count\": 5,\n  \"libraries\": [\n    {\n      \"name\": \"croniter\",\n      \"status\": \"ok\",\n      \"version\": \"7.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"apscheduler\",\n      \"status\": \"ok\",\n      \"version\": \"3.11.3\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"celery\",\n      \"status\": \"ok\",\n      \"version\": \"5.7.0\",\n      \"reason\": null\n    }\n  ],\n  \"expressions\": [\n    {\n      \"expr\": \"0 0 1 * MON\",\n      \"status\": \"differ\",\n      \"notes\": [\n        {\n          \"code\": \"day_fields_both_set\",\n          \"text\": \"day-of-month and day-of-week are both restricted: classic cron runs when either matches, some libraries need both\"\n        }\n      ],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"apscheduler\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": [\n            \"2027-02-01T00:00:00+00:00\",\n            \"2027-03-01T00:00:00+00:00\",\n            \"2027-11-01T00:00:00+00:00\",\n            \"2028-05-01T00:00:00+00:00\",\n            \"2029-01-01T00:00:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"croniter\"\n          ],\n          \"kind\": \"more_runs\",\n          \"kind_text\": \"runs at times A does not\",\n          \"runs\": [\n            \"2026-12-07T00:00:00+00:00\",\n            \"2026-12-14T00:00:00+00:00\",\n            \"2026-12-21T00:00:00+00:00\",\n            \"2026-12-28T00:00:00+00:00\",\n            \"2027-01-01T00:00:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": {\n            \"index\": 0,\n            \"a\": \"2027-02-01T00:00:00+00:00\",\n            \"x\": \"2026-12-07T00:00:00+00:00\"\n          }\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"expressions\": 1,\n    \"differ\": 1,\n    \"exit_code\": 1\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "id": "expr-several-text",
+    "args": [
+      "0 9 * * MON-FRI",
+      "@daily",
+      "0 0 * * 7",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery",
+      "--count",
+      "2"
+    ],
+    "file": null,
+    "returncode": 1,
+    "stdout": "cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  2 runs each\nread by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0\nskipped: none\n\nSAME  0 9 * * MON-FRI\n     Tue 2026-12-01 09:00, Wed 2026-12-02 09:00\n\nDIFF  @daily  2 different readings\n  A  apscheduler, celery\n     apscheduler: Wrong number of fields; got 1, expected 5\n     celery: celery crontab takes exactly 5 fields\n  B  croniter  -- accepts it where A rejects\n     Wed 2026-12-02 00:00, Thu 2026-12-03 00:00\n  note: @ aliases are not supported everywhere\n\nDIFF  0 0 * * 7  2 different readings\n  A  apscheduler, celery\n     apscheduler: Error validating expression '7': the last value (7) is higher than the maximum value (6)\n     celery: Invalid end range: 7 > 6.\n  B  croniter  -- accepts it where A rejects\n     Sun 2026-12-06 00:00, Sun 2026-12-13 00:00\n  note: day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7\n\n2 of 3 expressions read differently.\n",
+    "stderr": ""
+  },
+  {
+    "id": "expr-several-json",
+    "args": [
+      "0 9 * * MON-FRI",
+      "@daily",
+      "0 0 * * 7",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery",
+      "--count",
+      "2",
+      "--json"
+    ],
+    "file": null,
+    "returncode": 1,
+    "stdout": "{\n  \"tool\": \"cron-twinread\",\n  \"version\": \"0.3.1\",\n  \"from\": \"2026-12-01T00:00:00+00:00\",\n  \"tz\": \"UTC\",\n  \"count\": 2,\n  \"libraries\": [\n    {\n      \"name\": \"croniter\",\n      \"status\": \"ok\",\n      \"version\": \"7.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"apscheduler\",\n      \"status\": \"ok\",\n      \"version\": \"3.11.3\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"celery\",\n      \"status\": \"ok\",\n      \"version\": \"5.7.0\",\n      \"reason\": null\n    }\n  ],\n  \"expressions\": [\n    {\n      \"expr\": \"0 9 * * MON-FRI\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"apscheduler\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": [\n            \"2026-12-01T09:00:00+00:00\",\n            \"2026-12-02T09:00:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        }\n      ]\n    },\n    {\n      \"expr\": \"@daily\",\n      \"status\": \"differ\",\n      \"notes\": [\n        {\n          \"code\": \"alias\",\n          \"text\": \"@ aliases are not supported everywhere\"\n        }\n      ],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"apscheduler\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": null,\n          \"errors\": {\n            \"apscheduler\": \"Wrong number of fields; got 1, expected 5\",\n            \"celery\": \"celery crontab takes exactly 5 fields\"\n          },\n          \"first_diff\": null\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"croniter\"\n          ],\n          \"kind\": \"accepts\",\n          \"kind_text\": \"accepts it where A rejects\",\n          \"runs\": [\n            \"2026-12-02T00:00:00+00:00\",\n            \"2026-12-03T00:00:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        }\n      ]\n    },\n    {\n      \"expr\": \"0 0 * * 7\",\n      \"status\": \"differ\",\n      \"notes\": [\n        {\n          \"code\": \"numeric_weekday\",\n          \"text\": \"day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7\"\n        }\n      ],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"apscheduler\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": null,\n          \"errors\": {\n            \"apscheduler\": \"Error validating expression '7': the last value (7) is higher than the maximum value (6)\",\n            \"celery\": \"Invalid end range: 7 > 6.\"\n          },\n          \"first_diff\": null\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"croniter\"\n          ],\n          \"kind\": \"accepts\",\n          \"kind_text\": \"accepts it where A rejects\",\n          \"runs\": [\n            \"2026-12-06T00:00:00+00:00\",\n            \"2026-12-13T00:00:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"expressions\": 3,\n    \"differ\": 2,\n    \"exit_code\": 1\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "id": "expr-dst-text",
+    "args": [
+      "30 1 * * *",
+      "--tz",
+      "America/New_York",
+      "--from",
+      "2026-10-31T00:00:00",
+      "--libs",
+      "croniter,apscheduler,celery"
+    ],
+    "file": null,
+    "returncode": 1,
+    "stdout": "cron-twinread 0.3.1  from Sat 2026-10-31 00:00-04:00 America/New_York  5 runs each\nread by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0\nskipped: none\n\nDIFF  30 1 * * *  2 different readings\n  A  croniter, apscheduler\n     Sat 2026-10-31 01:30-04:00, Sun 2026-11-01 01:30-04:00, Sun 2026-11-01 01:30-05:00, ...\n  B  celery  -- differs around a DST change\n     Sat 2026-10-31 01:30-04:00, Sun 2026-11-01 01:30-04:00, Mon 2026-11-02 01:30-05:00, ...\n     first differs at run 3: A has Sun 2026-11-01 01:30-05:00, this has Mon 2026-11-02 01:30-05:00\n\n1 of 1 expressions read differently.\n",
+    "stderr": ""
+  },
+  {
+    "id": "expr-dst-json",
+    "args": [
+      "30 1 * * *",
+      "--tz",
+      "America/New_York",
+      "--from",
+      "2026-10-31T00:00:00",
+      "--libs",
+      "croniter,apscheduler,celery",
+      "--json"
+    ],
+    "file": null,
+    "returncode": 1,
+    "stdout": "{\n  \"tool\": \"cron-twinread\",\n  \"version\": \"0.3.1\",\n  \"from\": \"2026-10-31T00:00:00-04:00\",\n  \"tz\": \"America/New_York\",\n  \"count\": 5,\n  \"libraries\": [\n    {\n      \"name\": \"croniter\",\n      \"status\": \"ok\",\n      \"version\": \"7.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"apscheduler\",\n      \"status\": \"ok\",\n      \"version\": \"3.11.3\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"celery\",\n      \"status\": \"ok\",\n      \"version\": \"5.7.0\",\n      \"reason\": null\n    }\n  ],\n  \"expressions\": [\n    {\n      \"expr\": \"30 1 * * *\",\n      \"status\": \"differ\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"apscheduler\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": [\n            \"2026-10-31T01:30:00-04:00\",\n            \"2026-11-01T01:30:00-04:00\",\n            \"2026-11-01T01:30:00-05:00\",\n            \"2026-11-02T01:30:00-05:00\",\n            \"2026-11-03T01:30:00-05:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"celery\"\n          ],\n          \"kind\": \"dst\",\n          \"kind_text\": \"differs around a DST change\",\n          \"runs\": [\n            \"2026-10-31T01:30:00-04:00\",\n            \"2026-11-01T01:30:00-04:00\",\n            \"2026-11-02T01:30:00-05:00\",\n            \"2026-11-03T01:30:00-05:00\",\n            \"2026-11-04T01:30:00-05:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": {\n            \"index\": 2,\n            \"a\": \"2026-11-01T01:30:00-05:00\",\n            \"x\": \"2026-11-02T01:30:00-05:00\"\n          }\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"expressions\": 1,\n    \"differ\": 1,\n    \"exit_code\": 1\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "id": "file-crontab-lines-text",
+    "args": [
+      "--file",
+      "{file}",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,celery"
+    ],
+    "file": "# backup\nSHELL=/bin/bash\n0 3 * * * /usr/bin/backup.sh\n@daily /x\n",
+    "returncode": 0,
+    "stdout": "cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each\nread by: croniter 7.0.0, celery 5.7.0\nskipped: none\n\nSAME  # backup\n     croniter: Exactly 5, 6 or 7 columns has to be specified for iterator expression.\n     celery: celery crontab takes exactly 5 fields\n\nSAME  SHELL=/bin/bash\n     croniter: Exactly 5, 6 or 7 columns has to be specified for iterator expression.\n     celery: celery crontab takes exactly 5 fields\n\nSAME  0 3 * * * /usr/bin/backup.sh\n     croniter: [0 3 * * * /usr/bin/backup.sh] is not acceptable\n     celery: celery crontab takes exactly 5 fields\n\nSAME  @daily /x\n     croniter: Exactly 5, 6 or 7 columns has to be specified for iterator expression.\n     celery: celery crontab takes exactly 5 fields\n\n0 of 4 expressions read differently.\n",
+    "stderr": ""
+  },
+  {
+    "id": "file-crontab-lines-json",
+    "args": [
+      "--file",
+      "{file}",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,celery",
+      "--json"
+    ],
+    "file": "# backup\nSHELL=/bin/bash\n0 3 * * * /usr/bin/backup.sh\n@daily /x\n",
+    "returncode": 0,
+    "stdout": "{\n  \"tool\": \"cron-twinread\",\n  \"version\": \"0.3.1\",\n  \"from\": \"2026-12-01T00:00:00+00:00\",\n  \"tz\": \"UTC\",\n  \"count\": 5,\n  \"libraries\": [\n    {\n      \"name\": \"croniter\",\n      \"status\": \"ok\",\n      \"version\": \"7.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"celery\",\n      \"status\": \"ok\",\n      \"version\": \"5.7.0\",\n      \"reason\": null\n    }\n  ],\n  \"expressions\": [\n    {\n      \"expr\": \"# backup\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": null,\n          \"errors\": {\n            \"croniter\": \"Exactly 5, 6 or 7 columns has to be specified for iterator expression.\",\n            \"celery\": \"celery crontab takes exactly 5 fields\"\n          },\n          \"first_diff\": null\n        }\n      ]\n    },\n    {\n      \"expr\": \"SHELL=/bin/bash\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": null,\n          \"errors\": {\n            \"croniter\": \"Exactly 5, 6 or 7 columns has to be specified for iterator expression.\",\n            \"celery\": \"celery crontab takes exactly 5 fields\"\n          },\n          \"first_diff\": null\n        }\n      ]\n    },\n    {\n      \"expr\": \"0 3 * * * /usr/bin/backup.sh\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": null,\n          \"errors\": {\n            \"croniter\": \"[0 3 * * * /usr/bin/backup.sh] is not acceptable\",\n            \"celery\": \"celery crontab takes exactly 5 fields\"\n          },\n          \"first_diff\": null\n        }\n      ]\n    },\n    {\n      \"expr\": \"@daily /x\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": null,\n          \"errors\": {\n            \"croniter\": \"Exactly 5, 6 or 7 columns has to be specified for iterator expression.\",\n            \"celery\": \"celery crontab takes exactly 5 fields\"\n          },\n          \"first_diff\": null\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"expressions\": 4,\n    \"differ\": 0,\n    \"exit_code\": 0\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "id": "file-bom-crlf-text",
+    "args": [
+      "--file",
+      "{file}",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery"
+    ],
+    "file": "﻿0\t9 * * 1-5\r\n\r\n  30 6 * * *\r\n",
+    "returncode": 1,
+    "stdout": "cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each\nread by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0\nskipped: none\n\nDIFF  0\t9 * * 1-5  2 different readings\n  A  croniter, celery\n     Tue 2026-12-01 09:00, Wed 2026-12-02 09:00, Thu 2026-12-03 09:00, ...\n  B  apscheduler  -- runs at times A does not\n     Tue 2026-12-01 09:00, Wed 2026-12-02 09:00, Thu 2026-12-03 09:00, ...\n     first differs at run 5: A has Mon 2026-12-07 09:00, this has Sat 2026-12-05 09:00\n  note: day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7\n\nSAME  30 6 * * *\n     Tue 2026-12-01 06:30, Wed 2026-12-02 06:30, Thu 2026-12-03 06:30, ...\n\n1 of 2 expressions read differently.\n",
+    "stderr": ""
+  },
+  {
+    "id": "file-bom-crlf-json",
+    "args": [
+      "--file",
+      "{file}",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery",
+      "--json"
+    ],
+    "file": "﻿0\t9 * * 1-5\r\n\r\n  30 6 * * *\r\n",
+    "returncode": 1,
+    "stdout": "{\n  \"tool\": \"cron-twinread\",\n  \"version\": \"0.3.1\",\n  \"from\": \"2026-12-01T00:00:00+00:00\",\n  \"tz\": \"UTC\",\n  \"count\": 5,\n  \"libraries\": [\n    {\n      \"name\": \"croniter\",\n      \"status\": \"ok\",\n      \"version\": \"7.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"apscheduler\",\n      \"status\": \"ok\",\n      \"version\": \"3.11.3\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"celery\",\n      \"status\": \"ok\",\n      \"version\": \"5.7.0\",\n      \"reason\": null\n    }\n  ],\n  \"expressions\": [\n    {\n      \"expr\": \"0\\t9 * * 1-5\",\n      \"status\": \"differ\",\n      \"notes\": [\n        {\n          \"code\": \"numeric_weekday\",\n          \"text\": \"day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7\"\n        }\n      ],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": [\n            \"2026-12-01T09:00:00+00:00\",\n            \"2026-12-02T09:00:00+00:00\",\n            \"2026-12-03T09:00:00+00:00\",\n            \"2026-12-04T09:00:00+00:00\",\n            \"2026-12-07T09:00:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"apscheduler\"\n          ],\n          \"kind\": \"more_runs\",\n          \"kind_text\": \"runs at times A does not\",\n          \"runs\": [\n            \"2026-12-01T09:00:00+00:00\",\n            \"2026-12-02T09:00:00+00:00\",\n            \"2026-12-03T09:00:00+00:00\",\n            \"2026-12-04T09:00:00+00:00\",\n            \"2026-12-05T09:00:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": {\n            \"index\": 4,\n            \"a\": \"2026-12-07T09:00:00+00:00\",\n            \"x\": \"2026-12-05T09:00:00+00:00\"\n          }\n        }\n      ]\n    },\n    {\n      \"expr\": \"30 6 * * *\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"apscheduler\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": [\n            \"2026-12-01T06:30:00+00:00\",\n            \"2026-12-02T06:30:00+00:00\",\n            \"2026-12-03T06:30:00+00:00\",\n            \"2026-12-04T06:30:00+00:00\",\n            \"2026-12-05T06:30:00+00:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"expressions\": 2,\n    \"differ\": 1,\n    \"exit_code\": 1\n  }\n}\n",
+    "stderr": ""
+  },
+  {
+    "id": "file-after-expr-text",
+    "args": [
+      "0 6 * * *",
+      "--file",
+      "{file}",
+      "--tz",
+      "Asia/Tokyo",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery"
+    ],
+    "file": "0 12 * * 0\n0 0 31 4 *",
+    "returncode": 1,
+    "stdout": "cron-twinread 0.3.1  from Tue 2026-12-01 09:00+09:00 Asia/Tokyo  5 runs each\nread by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0\nskipped: none\n\nSAME  0 6 * * *\n     Wed 2026-12-02 06:00+09:00, Thu 2026-12-03 06:00+09:00, Fri 2026-12-04 06:00+09:00, ...\n\nDIFF  0 12 * * 0  2 different readings\n  A  croniter, celery\n     Sun 2026-12-06 12:00+09:00, Sun 2026-12-13 12:00+09:00, Sun 2026-12-20 12:00+09:00, ...\n  B  apscheduler  -- runs at different times\n     Mon 2026-12-07 12:00+09:00, Mon 2026-12-14 12:00+09:00, Mon 2026-12-21 12:00+09:00, ...\n     first differs at run 1: A has Sun 2026-12-06 12:00+09:00, this has Mon 2026-12-07 12:00+09:00\n  note: day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7\n\nDIFF  0 0 31 4 *  2 different readings\n  A  croniter, celery\n     croniter: failed to find next date\n     celery: Invalid crontab: day_of_month '31' never occurs in month_of_year '4'.\n  B  apscheduler  -- accepted, but never runs\n     (no runs)\n\n2 of 3 expressions read differently.\n",
+    "stderr": ""
+  },
+  {
+    "id": "file-after-expr-json",
+    "args": [
+      "0 6 * * *",
+      "--file",
+      "{file}",
+      "--tz",
+      "Asia/Tokyo",
+      "--from",
+      "2026-12-01T00:00:00Z",
+      "--libs",
+      "croniter,apscheduler,celery",
+      "--json"
+    ],
+    "file": "0 12 * * 0\n0 0 31 4 *",
+    "returncode": 1,
+    "stdout": "{\n  \"tool\": \"cron-twinread\",\n  \"version\": \"0.3.1\",\n  \"from\": \"2026-12-01T09:00:00+09:00\",\n  \"tz\": \"Asia/Tokyo\",\n  \"count\": 5,\n  \"libraries\": [\n    {\n      \"name\": \"croniter\",\n      \"status\": \"ok\",\n      \"version\": \"7.0.0\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"apscheduler\",\n      \"status\": \"ok\",\n      \"version\": \"3.11.3\",\n      \"reason\": null\n    },\n    {\n      \"name\": \"celery\",\n      \"status\": \"ok\",\n      \"version\": \"5.7.0\",\n      \"reason\": null\n    }\n  ],\n  \"expressions\": [\n    {\n      \"expr\": \"0 6 * * *\",\n      \"status\": \"same\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"apscheduler\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": [\n            \"2026-12-02T06:00:00+09:00\",\n            \"2026-12-03T06:00:00+09:00\",\n            \"2026-12-04T06:00:00+09:00\",\n            \"2026-12-05T06:00:00+09:00\",\n            \"2026-12-06T06:00:00+09:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        }\n      ]\n    },\n    {\n      \"expr\": \"0 12 * * 0\",\n      \"status\": \"differ\",\n      \"notes\": [\n        {\n          \"code\": \"numeric_weekday\",\n          \"text\": \"day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7\"\n        }\n      ],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": [\n            \"2026-12-06T12:00:00+09:00\",\n            \"2026-12-13T12:00:00+09:00\",\n            \"2026-12-20T12:00:00+09:00\",\n            \"2026-12-27T12:00:00+09:00\",\n            \"2027-01-03T12:00:00+09:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": null\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"apscheduler\"\n          ],\n          \"kind\": \"different_times\",\n          \"kind_text\": \"runs at different times\",\n          \"runs\": [\n            \"2026-12-07T12:00:00+09:00\",\n            \"2026-12-14T12:00:00+09:00\",\n            \"2026-12-21T12:00:00+09:00\",\n            \"2026-12-28T12:00:00+09:00\",\n            \"2027-01-04T12:00:00+09:00\"\n          ],\n          \"errors\": {},\n          \"first_diff\": {\n            \"index\": 0,\n            \"a\": \"2026-12-06T12:00:00+09:00\",\n            \"x\": \"2026-12-07T12:00:00+09:00\"\n          }\n        }\n      ]\n    },\n    {\n      \"expr\": \"0 0 31 4 *\",\n      \"status\": \"differ\",\n      \"notes\": [],\n      \"groups\": [\n        {\n          \"label\": \"A\",\n          \"libraries\": [\n            \"croniter\",\n            \"celery\"\n          ],\n          \"kind\": null,\n          \"kind_text\": null,\n          \"runs\": null,\n          \"errors\": {\n            \"croniter\": \"failed to find next date\",\n            \"celery\": \"Invalid crontab: day_of_month '31' never occurs in month_of_year '4'.\"\n          },\n          \"first_diff\": null\n        },\n        {\n          \"label\": \"B\",\n          \"libraries\": [\n            \"apscheduler\"\n          ],\n          \"kind\": \"never_runs\",\n          \"kind_text\": \"accepted, but never runs\",\n          \"runs\": [],\n          \"errors\": {},\n          \"first_diff\": null\n        }\n      ]\n    }\n  ],\n  \"summary\": {\n    \"expressions\": 3,\n    \"differ\": 2,\n    \"exit_code\": 1\n  }\n}\n",
+    "stderr": ""
+  }
+]

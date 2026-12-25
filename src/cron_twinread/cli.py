@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from . import __version__
 from .compare import compare_expression
+from .crontab import is_system_path, parse_crontab, read_crontab
 from .libs import LIBRARIES, NOT_INSTALLED, install_js, run_libraries
 
 
@@ -66,6 +67,68 @@ def _node_accepts_zone(name):
         return True  # run_libraries reports an unavailable Node runtime separately
 
 
+def _load_zone(name):
+    """The time zone, or None unless both Python and Node know it."""
+    try:
+        zone = ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError):  # OSError: a directory such as "America"
+        return None
+    if name not in available_timezones() or name in ('Factory', 'localtime') or not _node_accepts_zone(name):
+        return None
+    return zone
+
+
+def _load_crontab(path, system, parser):
+    try:
+        crontab = parse_crontab(read_crontab(path), system)
+    except (OSError, ValueError) as exc:
+        parser.value_error(f'cannot read --crontab {path}: {exc}')
+    for name, line in crontab['zones'].items():
+        if _load_zone(name) is None:
+            # "CRON_TZ=UTC 0 3 * * * command" is one setting to cron. Do not print the command.
+            shown = name if re.fullmatch(r'[\w+/.-]+', name) else 'the value is not a time zone name'
+            parser.value_error(f'--crontab line {line}: unknown time zone in CRON_TZ: {shown}')
+    return crontab
+
+
+def _skipped_text(skipped):
+    labels = {'blank': 'blank', 'comment': 'comment', 'environment': 'environment', 'reboot': '@reboot'}
+    count = sum(skipped.values())
+    details = ', '.join(f'{skipped[key]} {label}' for key, label in labels.items() if skipped[key])
+    return f"skipped {count} line{'' if count == 1 else 's'}" + (f' ({details})' if details else '')
+
+
+def _report_crontab_problems(crontab, path, system, parser):
+    """Print what is wrong with the file to stderr; exit if it has nothing to compare."""
+    if not system and (crontab['unmarked_system_line'] or is_system_path(path)):
+        where = f"line {crontab['unmarked_system_line']}" if crontab['unmarked_system_line'] else 'this file'
+        print(f'{parser.prog}: warning: {where} looks like the /etc/crontab format, with a user name before '
+              'the command; if it is, add --system', file=sys.stderr)
+    for problem in crontab['malformed']:
+        print(f"{parser.prog}: error: --crontab line {problem['line']}: {problem['reason']}", file=sys.stderr)
+    if not crontab['entries']:
+        parser.value_error(f"no schedule to compare in --crontab {path}: {_skipped_text(crontab['skipped'])}, "
+                           f"{len(crontab['malformed'])} malformed")
+
+
+def _run_crontab(entries, start, tz, count, selected):
+    """Like run_libraries, but each entry is read in its own time zone."""
+    merged = {}
+    for zone in dict.fromkeys(entry['tz'] or tz for entry in entries):
+        indexes = [i for i, entry in enumerate(entries) if (entry['tz'] or tz) == zone]
+        results = run_libraries([entries[i]['expr'] for i in indexes], start, zone, count, selected)
+        for name, result in results.items():
+            library = merged.setdefault(name, {**result, 'results': [None] * len(entries)})
+            if library['status'] == 'skipped':
+                continue
+            if result['status'] == 'skipped':  # in one zone only, such as a Node timeout
+                merged[name] = result
+                continue
+            for index, reading in zip(indexes, result['results']):
+                library['results'][index] = reading
+    return merged
+
+
 def _time(value, tz):
     if value is None:
         return 'nothing'
@@ -105,17 +168,24 @@ def _render(report):
     comparable = sum(lib['status'] == 'ok' for lib in libraries) >= 2
     for expression in report['expressions']:
         lines.append('')
+        tz, prefix, shown = report['tz'], '', expression['expr']
+        if 'line' in expression:
+            tz, prefix = expression['tz'], f"line {expression['line']}: "
+            if expression['source'].startswith('@'):
+                shown = f"{expression['source']} ({shown})"
+            if tz != report['tz']:
+                shown += f'  CRON_TZ={tz}'
         if expression['status'] == 'same':
-            lines.append(f"{'SAME' if comparable else 'INCONCLUSIVE'}  {expression['expr']}")
+            lines.append(f"{prefix}{'SAME' if comparable else 'INCONCLUSIVE'}  {shown}")
             group = expression['groups'][0] if expression['groups'] else None
             if group:
                 if group['runs'] is None:
                     for name, error in group['errors'].items():
                         lines.append(f'     {name}: {error}')
                 else:
-                    lines.append('     ' + _preview(group['runs'], report['tz']))
+                    lines.append('     ' + _preview(group['runs'], tz))
         else:
-            lines.append(f"DIFF  {expression['expr']}  {len(expression['groups'])} different readings")
+            lines.append(f"{prefix}DIFF  {shown}  {len(expression['groups'])} different readings")
             for group in expression['groups']:
                 suffix = f"  -- {group['kind_text']}" if group['kind_text'] else ''
                 lines.append(f"  {group['label']}  {', '.join(group['libraries'])}{suffix}")
@@ -123,15 +193,26 @@ def _render(report):
                     for name, error in group['errors'].items():
                         lines.append(f'     {name}: {error}')
                 else:
-                    lines.append('     ' + _preview(group['runs'], report['tz']))
+                    lines.append('     ' + _preview(group['runs'], tz))
                     first = group['first_diff']
                     if first:
-                        lines.append(f"     first differs at run {first['index'] + 1}: A has {_time(first['a'], report['tz'])}, this has {_time(first['x'], report['tz'])}")
+                        lines.append(f"     first differs at run {first['index'] + 1}: A has {_time(first['a'], tz)}, this has {_time(first['x'], tz)}")
             for note in expression['notes']:
                 lines.append('  note: ' + note['text'])
+        if 'command' in expression:
+            if 'user' in expression:
+                lines.append(f"  user: {expression['user']}")
+            lines.append(f"  command: {expression['command']}")
     lines.append('')
     count = report['summary']['differ']
     lines.append(f"{count} of {report['summary']['expressions']} expressions read differently.")
+    if 'crontab' in report:
+        crontab, schedules = report['crontab'], report['summary']['schedules']
+        lines.append(f"Read {schedules} schedule{'' if schedules == 1 else 's'}; {_skipped_text(crontab['skipped'])}.")
+        if crontab['reboot_lines']:
+            lines.append(f"@reboot has no fixed time, so it is not compared: line {', '.join(map(str, crontab['reboot_lines']))}.")
+        if crontab['malformed']:
+            lines.append(f"Malformed and not compared: line {', '.join(str(p['line']) for p in crontab['malformed'])}.")
     if not comparable:
         lines.append('Fewer than two libraries available; comparison inconclusive.')
     return '\n'.join(lines)
@@ -141,13 +222,22 @@ def main(argv=None):
     parser = Parser(
         prog='cron-twinread',
         usage='%(prog)s [EXPR ...] [--file PATH] [--from ISO8601] [--tz NAME] [--count N] '
-              '[--libs LIST] [--json] [--install-js] [--version]\n       %(prog)s --install-js',
+              '[--libs LIST] [--json] [--install-js] [--version]\n       %(prog)s --install-js\n'
+              '       %(prog)s --crontab PATH [--system] [--show-commands] [OPTION ...]',
         description='Compare the next runs of cron expressions across scheduler libraries.',
     )
     parser.add_argument('expressions', nargs='*', metavar='EXPR',
                         help='Compare at least one cron expression from arguments and/or --file, unless using --install-js alone.')
     parser.add_argument('--file', metavar='PATH',
                         help='Read one expression per nonblank line; use - for stdin. Appended after EXPR arguments.')
+    parser.add_argument('--crontab', metavar='PATH',
+                        help='Read the schedules of a crontab file and report them by line number; use - for stdin. '
+                             'CRON_TZ= sets the time zone of the lines below it. TZ= only affects commands, '
+                             'so it is ignored. Cannot be combined with EXPR or --file.')
+    parser.add_argument('--system', action='store_true',
+                        help='The --crontab file is in the /etc/crontab format: a user name comes before the command.')
+    parser.add_argument('--show-commands', action='store_true',
+                        help='Include the commands of the --crontab file in the report. They can contain passwords.')
     parser.add_argument('--from', dest='start', metavar='ISO8601',
                         help='Start instant (default: now in UTC, rounded down to the minute); no offset uses --tz. '
                              'Supported UTC years: 0002-9993.')
@@ -164,17 +254,20 @@ def main(argv=None):
     parser.add_argument('--version', action='version', version=f'%(prog)s {__version__}',
                         help='Show the version and exit.')
     args = parser.parse_args(argv)
+    crontab = None
+    if args.crontab is not None:
+        if args.expressions or args.file is not None:
+            parser.error('--crontab cannot be combined with EXPR or --file')
+    elif args.system or args.show_commands:
+        parser.error('--system and --show-commands need --crontab')
     if args.file is not None:
         args.expressions.extend(_file_expressions(args.file, parser))
-    if not args.expressions and not args.install_js:
+    if not args.expressions and args.crontab is None and not args.install_js:
         parser.error('at least one expression is required')
     if not 1 <= args.count <= 20:
         parser.value_error('--count must be between 1 and 20')
-    try:
-        zone = ZoneInfo(args.tz)
-    except (ZoneInfoNotFoundError, ValueError):
-        parser.value_error(f'unknown time zone: {args.tz}')
-    if args.tz not in available_timezones() or args.tz in ('Factory', 'localtime') or not _node_accepts_zone(args.tz):
+    zone = _load_zone(args.tz)
+    if zone is None:
         parser.value_error(f'unknown time zone: {args.tz}')
     if args.libs is None:
         selected = LIBRARIES
@@ -187,24 +280,47 @@ def main(argv=None):
             parser.value_error(f"unknown library in --libs: {unknown} (known: {', '.join(LIBRARIES)})")
         selected = tuple(dict.fromkeys(names))
     start = _parse_start(args.start, zone, parser)
+    if args.crontab is not None:
+        crontab = _load_crontab(args.crontab, args.system, parser)
+        _report_crontab_problems(crontab, args.crontab, args.system, parser)
+        args.expressions = [entry['expr'] for entry in crontab['entries']]
     if args.install_js:
         if not install_js():
             return 3
         if not args.expressions:
             return 0
-    results = run_libraries(args.expressions, start, args.tz, args.count, selected)
+    if crontab is None:
+        results = run_libraries(args.expressions, start, args.tz, args.count, selected)
+    else:
+        results = _run_crontab(crontab['entries'], start, args.tz, args.count, selected)
     libraries = [{'name': name, 'status': entry['status'], 'version': entry.get('version'),
                   'reason': entry.get('reason')} for name, entry in results.items()]
     expressions = []
     for index, expr in enumerate(args.expressions):
         readings = {name: entry['results'][index] for name, entry in results.items() if entry['status'] == 'ok'}
-        expressions.append(compare_expression(expr, readings, start, args.tz))
+        if crontab is None:
+            expressions.append(compare_expression(expr, readings, start, args.tz))
+            continue
+        entry = crontab['entries'][index]
+        tz = entry['tz'] or args.tz
+        row = {'line': entry['line'], 'source': entry['source'], 'tz': tz,
+               **compare_expression(expr, readings, start, tz)}
+        if args.show_commands:
+            row.update({'user': entry['user']} if args.system else {}, command=entry['command'])
+        expressions.append(row)
     available = sum(entry['status'] == 'ok' for entry in results.values())
     differ = sum(e['status'] == 'differ' for e in expressions)
     exit_code = 2 if available < 2 else 1 if differ else 0
     summary = {'expressions': len(expressions), 'differ': differ, 'exit_code': exit_code}
+    if crontab is not None:
+        if crontab['malformed']:
+            exit_code = summary['exit_code'] = 3
+        summary.update(schedules=len(expressions), skipped_lines=sum(crontab['skipped'].values()),
+                       malformed_lines=len(crontab['malformed']))
     report = {'tool': 'cron-twinread', 'version': __version__, 'from': start.astimezone(zone).isoformat(),
               'tz': args.tz, 'count': args.count, 'libraries': libraries, 'expressions': expressions, 'summary': summary}
+    if crontab is not None:
+        report['crontab'] = {key: crontab[key] for key in ('skipped', 'reboot_lines', 'malformed')}
     if args.json:
         # Fewer than two readings compare nothing, so JSON lists no results (like date-twinread and email-twinread).
         output = json.dumps({**report, 'expressions': expressions if available >= 2 else []},
