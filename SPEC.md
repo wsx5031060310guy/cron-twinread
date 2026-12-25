@@ -126,7 +126,7 @@ Each expression is compared independently, considering only available libraries 
 
 "First differing timestamp": when both sides have runs, the first index `i` where `a[i] != x[i]`; if one side runs out first, record that slot as `null`. In the report, every non-A group where both sides have runs must include `first_diff: {index, a, x}`.
 
-5. **Notes**: attached only when `differ`, inspecting only the literal expression, checked only for 5-field expressions (except `six_fields`, `extended_syntax` and `@` aliases), in the order below:
+5. **Notes**: attached only when `differ`, inspecting only the literal expression, checked only for 5-field expressions (except `six_fields`, `extended_syntax`, `wrapping_range` and `@` aliases), in the order below:
 
 | Code | Condition | Description text |
 |---|---|---|
@@ -134,7 +134,8 @@ Each expression is compared independently, considering only available libraries 
 | `numeric_weekday` | 5 fields, field 5 contains a digit, not counting a `#n` or `/n` right after a weekday name (`MON#1`, `MON-FRI/2`) | day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7 |
 | `six_fields` | 6 fields | six fields: libraries disagree on whether the extra field is seconds first, seconds last, or an error |
 | `alias` | starts with `@` | @ aliases are not supported everywhere |
-| `extended_syntax` | 5 or 6 fields, any field contains `?`, the day-of-month field contains `L` or `W`, or the day-of-week field contains `L` or `#` (case-insensitive; 6 fields are read seconds first) | L, W, # and ? are extensions; not every library accepts them |
+| `extended_syntax` | 5 or 6 fields, any field contains `?`, `#`, `L` or `W` (case-insensitive), not counting the letters of month and weekday names | L, W, # and ? are extensions; not every library accepts them, and some ignore them after a name |
+| `wrapping_range` | 5 or 6 fields, an item in any comma-separated list is a range `a-b` or `a-b/n` of numbers or names whose end is not after its start (Sunday is 0 as a name), or which starts with `SUN` | a range ends at or before its start (22-2, FRI-MON, 5-5) or starts at SUN: some libraries wrap around, others reject it |
 
 ## Exit Codes
 
