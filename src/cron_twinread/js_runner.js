@@ -28,7 +28,7 @@ function cronNextDate(cronTime, current, resolved) {
   }
 }
 
-// A function that takes an instant and returns the library's next run after it, or null if there is none.
+// A function that takes an instant and returns the library's next run after it. Throws if there is none.
 function createSearch(name, module, expr, resolved) {
   if (name === 'croner') {
     const job = new module.Cron(expr, {timezone: request.tz, paused: true});
@@ -41,14 +41,8 @@ function createSearch(name, module, expr, resolved) {
   }
   if (name === 'cron') {
     const cronTime = new module.CronTime(expr, request.tz);
-    return after => {
-      try {
-        return cronNextDate(cronTime, new Date(after), resolved).getTime();
-      } catch (error) {
-        if (String(error.message || error).includes('No execution date was found in the next 8 years.')) return null;
-        throw error;
-      }
-    };
+    // cron throws when it finds no run in 8 years. As with croner, a schedule that has run stopped early then.
+    return after => cronNextDate(cronTime, new Date(after), resolved).getTime();
   }
   let parser;
   let position;
@@ -64,14 +58,14 @@ function firstRunOfEachDay(search, deadline) {
   const starts = request.dayStarts;
   const runs = [];
   let value = search(request.start);
-  while (value !== null && value < starts[starts.length - 1]) {
+  while (value < starts[starts.length - 1]) {
     if (Date.now() > deadline) throw new Error('timed out');
     runs.push(value);
     const tomorrow = starts.find(start => start > value);
     value = search(value);
-    if (value !== null && value < tomorrow) {
+    if (value < tomorrow) {
       value = search(tomorrow - 1000);
-      if (value !== null && value < tomorrow) throw new Error('the search does not move forward');
+      if (value < tomorrow) throw new Error('the search does not move forward');
     }
   }
   return runs;

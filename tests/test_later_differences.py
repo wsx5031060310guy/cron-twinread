@@ -1,6 +1,7 @@
 """Libraries that agree on the first N runs are compared again on the first run of each of the next 35 days."""
 
 import json
+import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
@@ -197,6 +198,43 @@ def test_library_that_stops_early_does_not_cause_a_difference():
                  ('0 6 * * SUN', '--from', '2027-03-13T00:00:00', '--tz', 'Australia/Lord_Howe', '--count', '2')):
         result = cli(*args)
         assert (result.returncode, result.stdout.count('SAME')) == (0, 1), result.stdout
+
+
+def test_cron_that_gives_up_early_is_left_out(tmp_path):
+    # A stand-in for npm cron that finds a daily run until December 4, then gives up with cron's own message.
+    if not shutil.which('node'):
+        skip_or_fail('node is not installed')
+    package = tmp_path / 'node_modules' / 'cron'
+    package.mkdir(parents=True)
+    (package / 'package.json').write_text('{"name": "cron", "version": "4.4.2", "main": "index.js"}', encoding='utf-8')
+    (package / 'index.js').write_text('''
+exports.CronTime = class {
+  getNextDateFrom(after) {
+    const next = new Date(after);
+    next.setUTCHours(9, 0, 0, 0);
+    if (next <= after) next.setUTCDate(next.getUTCDate() + 1);
+    if (next > new Date('2026-12-05T00:00:00Z')) {
+      throw new Error('Something went wrong. No execution date was found in the next 8 years.');
+    }
+    return {toJSDate: () => next};
+  }
+};
+''', encoding='utf-8')
+
+    def run(expr, libraries):
+        result = subprocess.run([sys.executable, '-m', 'cron_twinread.cli', expr, '--from', '2026-12-01T00:00:00Z',
+                                 '--count', '3', '--libs', libraries, '--json'],
+                                cwd=tmp_path, capture_output=True, text=True, timeout=60, check=False)
+        report = json.loads(result.stdout)
+        assert [lib['status'] for lib in report['libraries'] if lib['name'] == 'cron'] == ['ok']
+        return result.returncode, report['expressions'][0]
+
+    for libraries in ('croniter,cron', 'croniter,celery,cron'):
+        code, row = run('0 9 * * *', libraries)
+        assert (code, row['status'], 'later_diff' in row) == (0, 'same', False)
+    # The others still differ from each other.
+    code, row = run('0 9 * * 1-6', 'croniter,apscheduler,cron')
+    assert (code, row['later_diff']['not_compared']) == (1, ['cron'])
 
 
 def test_last_supported_year():
