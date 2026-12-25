@@ -28,6 +28,55 @@ function cronNextDate(cronTime, current, resolved) {
   }
 }
 
+// A function that takes an instant and returns the library's next run after it, or null if there is none.
+function createSearch(name, module, expr, resolved) {
+  if (name === 'croner') {
+    const job = new module.Cron(expr, {timezone: request.tz, paused: true});
+    return after => {
+      const [next] = job.nextRuns(1, new Date(after));
+      // croner has no runs after the year 2999. A schedule that has run always runs again, so it stopped early.
+      if (!next) throw new Error('no more runs');
+      return next.getTime();
+    };
+  }
+  if (name === 'cron') {
+    const cronTime = new module.CronTime(expr, request.tz);
+    return after => {
+      try {
+        return cronNextDate(cronTime, new Date(after), resolved).getTime();
+      } catch (error) {
+        if (String(error.message || error).includes('No execution date was found in the next 8 years.')) return null;
+        throw error;
+      }
+    };
+  }
+  let parser;
+  let position;
+  return after => {
+    if (after !== position) parser = module.CronExpressionParser.parse(expr, {currentDate: new Date(after), tz: request.tz});
+    position = parser.next().toDate().getTime();
+    return position;
+  };
+}
+
+// The first run on each local date, like _first_run_of_each_day in libs.py.
+function firstRunOfEachDay(search, deadline) {
+  const starts = request.dayStarts;
+  const runs = [];
+  let value = search(request.start);
+  while (value !== null && value < starts[starts.length - 1]) {
+    if (Date.now() > deadline) throw new Error('timed out');
+    runs.push(value);
+    const tomorrow = starts.find(start => start > value);
+    value = search(value);
+    if (value !== null && value < tomorrow) {
+      value = search(tomorrow - 1000);
+      if (value !== null && value < tomorrow) throw new Error('the search does not move forward');
+    }
+  }
+  return runs;
+}
+
 for (const name of request.libraries) {
   let resolved;
   try {
@@ -54,8 +103,15 @@ for (const name of request.libraries) {
   }
   const module = require(resolved);
   const results = [];
+  // One slow library must not use up the 30 seconds that all three share.
+  const deadline = Date.now() + 9000;
   for (const expr of request.expressions) {
     try {
+      if (request.dayStarts) {
+        if (Date.now() > deadline) throw new Error('timed out');
+        results.push({runs: firstRunOfEachDay(createSearch(name, module, expr, resolved), deadline)});
+        continue;
+      }
       let dates;
       if (name === 'cron-parser') {
         const parser = module.CronExpressionParser.parse(expr, {currentDate: new Date(request.start), tz: request.tz});

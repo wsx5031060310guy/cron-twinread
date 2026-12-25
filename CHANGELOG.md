@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Libraries that agree on the first `--count` runs but differ a few days later are now reported as `DIFF`, with the first date that differs. `0 9 * * 1-6` from Tuesday 2026-12-01 was `SAME` and from Saturday 2026-12-05 `DIFF`, so a check could pass or fail depending on the day. If the first runs are all the same, the first run of each day is now compared for 35 more days, for expressions, `--file` and `--crontab`. JSON has a new `later_diff` field, only when the difference was found this way. **An automatic check that exited with code 0 can now exit with code 1**; that is a difference it missed before. This needs a version newer than 0.3.1.
 - A difference that starts before a DST change is no longer labelled `dst` just because the change is less than 26 hours away. For example, `30 2 * * 1-5` in `America/New_York` from 2026-03-06 differs on Saturday because APScheduler numbers weekdays from Monday; it is now `different_times`.
 - A difference caused by the day fields is no longer labelled `dst` just because its first run falls in the repeated hour or the day after. For example, `30 1 31 * MON` in `America/New_York` from 2026-10-31 12:00 skips November's missing 31st and differs on Monday 2026-11-02 because some libraries need both day fields to match; it is now `more_runs` or `fewer_runs`.
 - npm cron no longer appears to reject valid expressions, or to stop early, when `--from` is far ahead. It stops searching 8 years after today, not after the start, so `0 0 31 1 *` from 2031-12-31 lost its runs from 2035 on, and `0 0 31 * MON`, `0 0 * * 0` and `0 0 * * 7` from 2040 were listed as rejected. The 8 years now count from the search start.
@@ -25,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Reading schedules with Celery is much faster: the next run is found by halving the search window instead of asking about every minute. The runs are the same.
 - The README, `SPEC.md` and the agent skill now cover every command-line option, default and exit code as implemented. `SPEC.md` was missing `--file`, `--version`, `--help`, `INCONCLUSIVE` and `summary.exit_code`.
 
 ## [0.3.1] - 2026-12-14
