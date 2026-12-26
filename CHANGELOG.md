@@ -23,6 +23,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `--file` ignores a UTF-8 byte order mark at the start. It became part of the first expression, which the Python libraries then rejected and the Node libraries accepted.
 - The Node libraries no longer miss a run that is less than a millisecond after a `--from` before 1970. `* * * * * *` from `1969-12-31T23:59:57.9995Z` started at 23:59:59 instead of 23:59:58.
 - A reading that runs out within the five-year search is now labelled `fewer_runs` (and the other one `more_runs`) when the runs before that match. `0 0 29 2 TUE` from 2028-02-28 runs once in APScheduler and Celery, on 2028-02-29, and also on Tuesdays in February 2029 in the others; it was `different_times`.
+- Ranges that wrap around, such as `0 22-2 * * *` or `0 0 * * FRI-MON`, now have a note when the libraries differ (`wrapping_range` in JSON). croniter and Celery wrap around and the others reject them; `SAT-SUN` and `SUN-MON` depend on the first day of the week, and croniter reads `5-5` as every value.
+- The note about `L`, `W`, `#` and `?` now covers every field. It was missing for `FRIW` and `JAN#1`, which some libraries accept by ignoring the end, and for six fields with seconds last, such as `0 0 15W * * 0`. It also says that some libraries ignore these after a name: APScheduler and Celery run `FRI#3` every Friday.
 
 ### Changed
 

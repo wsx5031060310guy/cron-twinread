@@ -23,8 +23,17 @@ NOTE_TEXT = {
     'numeric_weekday': 'day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7',
     'six_fields': 'six fields: libraries disagree on whether the extra field is seconds first, seconds last, or an error',
     'alias': '@ aliases are not supported everywhere',
-    'extended_syntax': 'L, W, # and ? are extensions; not every library accepts them',
+    'extended_syntax': 'L, W, # and ? are extensions; not every library accepts them, and some ignore them after a name',
+    'wrapping_range': 'a range ends at or before its start (22-2, FRI-MON, 5-5) or starts at SUN: some libraries wrap around, others reject it',
 }
+# Month and weekday names, short or in full, so that their letters are not taken for L or W.
+NAME = re.compile(r'jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?'
+                  r'|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?'
+                  r'|(?:sun|mon|fri)(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|sat(?:urday)?', re.I)
+RANGE = re.compile(r'([0-9]{1,9}|[A-Z]+)-([0-9]{1,9}|[A-Z]+)(?:/[0-9]+)?')
+VALUES = {name: value for names, first in (('SUN MON TUE WED THU FRI SAT', 0),
+                                           ('JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC', 1))
+          for value, name in enumerate(names.split(), first)}
 
 
 def _iso(value, zone):
@@ -92,6 +101,17 @@ def _kind(a, x, first, start, zone, same_window=False):
     return 'different_times'
 
 
+def _has_wrapping_range(expr):
+    """Whether a range ends at or before its start in some library: 22-2, FRI-MON, and SUN-MON where weeks start on Monday."""
+    for item in re.split(r'[\s,]+', expr.upper()):
+        match = RANGE.fullmatch(item)
+        if match:
+            first, last = (int(end) if end.isdigit() else VALUES.get(end[:3]) for end in match.groups())
+            if first is not None and last is not None and (first >= last or match[1].startswith('SUN')):
+                return True
+    return False
+
+
 def _notes(expr):
     fields = expr.split()
     codes = []
@@ -105,9 +125,11 @@ def _notes(expr):
         codes.append('six_fields')
     if expr.lstrip().startswith('@'):
         codes.append('alias')
-    # From the end, so that six fields are read seconds first, as in the Quartz style that uses these.
-    if len(fields) in (5, 6) and ('?' in expr or re.search(r'[LW]', fields[-3], re.I) or re.search(r'[L#]', fields[-1], re.I)):
+    # In any field: six fields may have seconds first or last, and some libraries ignore the end of JAN#1 or FRIW.
+    if len(fields) in (5, 6) and re.search(r'[LW#?]', NAME.sub('', expr), re.I):
         codes.append('extended_syntax')
+    if len(fields) in (5, 6) and _has_wrapping_range(expr):
+        codes.append('wrapping_range')
     return [{'code': code, 'text': NOTE_TEXT[code]} for code in codes]
 
 

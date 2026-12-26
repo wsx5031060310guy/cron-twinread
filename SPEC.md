@@ -126,7 +126,7 @@ Each expression is compared independently, considering only available libraries 
 
 "First differing timestamp": when both sides have runs, the first index `i` where `a[i] != x[i]`; if one side runs out first, record that slot as `null`. In the report, every non-A group where both sides have runs must include `first_diff: {index, a, x}`, unless the difference is only in `later_diff` (see "Later days").
 
-5. **Notes**: attached only when `differ`, inspecting only the literal expression, checked only for 5-field expressions (except `six_fields`, `extended_syntax` and `@` aliases), in the order below:
+5. **Notes**: attached only when `differ`, inspecting only the literal expression, checked only for 5-field expressions (except `six_fields`, `extended_syntax`, `wrapping_range` and `@` aliases), in the order below:
 
 | Code | Condition | Description text |
 |---|---|---|
@@ -134,7 +134,33 @@ Each expression is compared independently, considering only available libraries 
 | `numeric_weekday` | 5 fields, field 5 contains a digit, not counting a `#n` or `/n` right after a weekday name (`MON#1`, `MON-FRI/2`) | day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7 |
 | `six_fields` | 6 fields | six fields: libraries disagree on whether the extra field is seconds first, seconds last, or an error |
 | `alias` | starts with `@` | @ aliases are not supported everywhere |
-| `extended_syntax` | 5 or 6 fields, any field contains `?`, the day-of-month field contains `L` or `W`, or the day-of-week field contains `L` or `#` (case-insensitive; 6 fields are read seconds first) | L, W, # and ? are extensions; not every library accepts them |
+| `extended_syntax` | 5 or 6 fields, any field contains `?`, `#`, `L` or `W` (case-insensitive), not counting the letters of month and weekday names | L, W, # and ? are extensions; not every library accepts them, and some ignore them after a name |
+| `wrapping_range` | 5 or 6 fields, an item in any comma-separated list is a range `a-b` or `a-b/n` of numbers or names whose end is not after its start (Sunday is 0 as a name), or which starts with `SUN` | a range ends at or before its start (22-2, FRI-MON, 5-5) or starts at SUN: some libraries wrap around, others reject it |
+
+### Later days
+
+Added after 0.3.1. The first N runs can all be the same although the expression is read differently: `0 9 * * 1-6` from a Tuesday only differs on Sunday.
+
+1. **When**: status is `same`, at least two libraries are in the group, and they have runs, the last of which is before the end of the window. Otherwise nothing more is computed.
+2. **Window**: the local dates (in the time zone of the expression) from the date of the starting point through 35 days after it. Every date starts at its real local midnight: the first instant with that date, also where a DST change skips 00:00. It is never the previous one plus 24 hours.
+3. **Reading**: the first run on each local date in the window, at most one per date. The search continues from the run just found, as a scheduler does; if that gives another run on the same date, it jumps to one second before the next date. The number of searches therefore does not depend on how often the schedule runs.
+4. **Left out**: a library that raises an error, times out, stops moving forward or stops early (croner after the year 2999, cron-parser with `loop limit exceeded`, cron when it finds no run in 8 years) is left out for that expression. It never causes a difference. With fewer than two libraries left, the result of the first N runs stands. A library that was left out is always named in the report, whatever the result.
+5. **Result**: if the readings are all the same and no library was left out, the report is exactly what it is without this check. If they are the same (or fewer than two are left) but libraries were left out, status stays `same` and the exit code does not change, but the expression gets `"not_compared": [<names>]` in standard order: the later days are not confirmed for them. Otherwise status is `differ` and the exit code 1. Groups, their order and the kinds follow the rules above, applied to these readings; as they cover the same window, `fewer_runs` and `more_runs` look at all of it. `runs` still has the first N runs, and `first_diff` is `null`, because no listed run differs. The difference is in `later_diff`:
+
+```json
+"later_diff": {
+  "same_runs": 5, "date": "2026-12-06",
+  "groups": [{"label": "B", "date": "2026-12-06", "a": null, "x": "2026-12-06T09:00:00+00:00"}],
+  "not_compared": []
+}
+```
+
+- `same_runs`: how many first runs are the same. `date`: the first local date on which any group differs from group A.
+- `groups`: for each group except A, its first date that differs from A, with the first run of A (`a`) and of this group (`x`) on that date, or `null` for no run.
+- `not_compared`: the libraries that were left out; they are in no group.
+- The field only exists when the difference was found this way. The `not_compared` next to `status` only exists when status is `same` and a library was left out.
+
+Differences after the window (a DST change in half a year, February 29) and differences between later runs of one date (the second run in a repeated hour) are not found. The README says so.
 
 ### Later days
 
