@@ -143,8 +143,8 @@ Added after 0.3.1. The first N runs can all be the same although the expression 
 1. **When**: status is `same`, at least two libraries are in the group, and they have runs, the last of which is before the end of the window. Otherwise nothing more is computed.
 2. **Window**: the local dates (in the time zone of the expression) from the date of the starting point through 35 days after it. Every date starts at its real local midnight: the first instant with that date, also where a DST change skips 00:00. It is never the previous one plus 24 hours.
 3. **Reading**: the first run on each local date in the window, at most one per date. The search continues from the run just found, as a scheduler does; if that gives another run on the same date, it jumps to one second before the next date. The number of searches therefore does not depend on how often the schedule runs.
-4. **Left out**: a library that raises an error, times out, stops moving forward or stops early (croner after the year 2999, cron-parser with `loop limit exceeded`, cron when it finds no run in 8 years) is left out for that expression. It never causes a difference. With fewer than two libraries left, the result of the first N runs stands.
-5. **Result**: if the readings are all the same, the report is exactly what it is without this check. Otherwise status is `differ` and the exit code 1. Groups, their order and the kinds follow the rules above, applied to these readings; as they cover the same window, `fewer_runs` and `more_runs` look at all of it. `runs` still has the first N runs, and `first_diff` is `null`, because no listed run differs. The difference is in `later_diff`:
+4. **Left out**: a library that raises an error, times out, stops moving forward or stops early (croner after the year 2999, cron-parser with `loop limit exceeded`, cron when it finds no run in 8 years) is left out for that expression. It never causes a difference. With fewer than two libraries left, the result of the first N runs stands. A library that was left out is always named in the report, whatever the result.
+5. **Result**: if the readings are all the same and no library was left out, the report is exactly what it is without this check. If they are the same (or fewer than two are left) but libraries were left out, status stays `same` and the exit code does not change, but the expression gets `"not_compared": [<names>]` in standard order: the later days are not confirmed for them. Otherwise status is `differ` and the exit code 1. Groups, their order and the kinds follow the rules above, applied to these readings; as they cover the same window, `fewer_runs` and `more_runs` look at all of it. `runs` still has the first N runs, and `first_diff` is `null`, because no listed run differs. The difference is in `later_diff`:
 
 ```json
 "later_diff": {
@@ -157,7 +157,7 @@ Added after 0.3.1. The first N runs can all be the same although the expression 
 - `same_runs`: how many first runs are the same. `date`: the first local date on which any group differs from group A.
 - `groups`: for each group except A, its first date that differs from A, with the first run of A (`a`) and of this group (`x`) on that date, or `null` for no run.
 - `not_compared`: the libraries that were left out; they are in no group.
-- The field only exists when the difference was found this way.
+- The field only exists when the difference was found this way. The `not_compared` next to `status` only exists when status is `same` and a library was left out.
 
 Differences after the window (a DST change in half a year, February 29) and differences between later runs of one date (the second run in a repeated hour) are not found. The README says so.
 
@@ -165,7 +165,7 @@ Differences after the window (a DST change in half a year, February 29) and diff
 
 | Code | Meaning |
 |---|---|
-| 0 | At least 2 libraries available, every expression is `same`, also in the later days (all rejecting also counts as same); also `--help`, `--version`, and a successful `--install-js` without expressions |
+| 0 | At least 2 libraries available, every expression is `same`, also in the later days for the libraries not listed in `not_compared` (all rejecting also counts as same); also `--help`, `--version`, and a successful `--install-js` without expressions |
 | 1 | At least 2 libraries available, at least one expression is `differ` |
 | 2 | Fewer than 2 libraries available, cannot compare |
 | 3 | Argument error: no expressions (and no `--install-js`), unreadable `--file` or `--crontab`, a crontab with a malformed line, an unknown `CRON_TZ` or no schedule, invalid `--from` format, nonexistent local time or unsupported year, nonexistent timezone, unrecognized name in `--libs`, `--count` out of range, or `--install-js` failed. argparse errors must also exit with 3, not 2 |
@@ -198,7 +198,7 @@ SAME  0 9 * * MON-FRI
 - Time format: `%a %Y-%m-%d %H:%M`; append `:%S` when seconds are non-zero; when `--tz` is not `UTC`, also append the UTC offset in `+HH:MM` format (e.g., `Sun 2027-03-14 03:30-04:00`), or `+HH:MM:SS` when the offset has non-zero seconds (historical local mean time, e.g., `+09:18:59` for Asia/Tokyo before 1888).
 - List at most the first 3 runs per group, appending `, ...` if there are more; print `(no runs)` for an empty list.
 - For groups with `first_diff`, add a line below the run times: `first differs at run N: A has <a>, this has <x>` (where N is index plus 1; `null` is printed as `nothing`). This line must always be printed, because differences often appear only after the 3rd run: in practice, `0 9 * * 1-5` in APScheduler matches the other libraries for the first 4 runs and only turns into Saturday on the 5th.
-- When only a later day differs, that line is instead `same for the first N runs; first differs on <date>: A has <a>, this has <x>`, with the date as `Sun 2026-12-06` (`same for the first run` when only one was computed). Libraries that were left out follow after the groups: `  not compared after the first N runs: <names>`.
+- When only a later day differs, that line is instead `same for the first N runs; first differs on <date>: A has <a>, this has <x>`, with the date as `Sun 2026-12-06` (`same for the first run` when only one was computed). Libraries that were left out follow after the groups, or after the runs of a `SAME` expression: `  not compared after the first N runs: <names>` (`first run` when only one was computed).
 - Rejecting groups do not list run times; instead, print one line per library: `     <name>: <error>`.
 - `skipped:` merges library names sharing the same reason with commas and displays them as `names — reason`, separating different reasons with semicolons. When Node libraries are not installed, shorten it to `cron-parser, croner, cron — not installed; run: cron-twinread --install-js` without repeating the install hint; if nothing is skipped, print `none`. In JSON, keep the full original `reason`.
 - Print the expression verbatim after `DIFF`/`SAME`.

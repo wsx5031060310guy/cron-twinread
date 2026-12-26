@@ -142,6 +142,13 @@ def test_library_that_fails_later_is_left_out(monkeypatch, capsys, failing, code
     assert (row.get('later_diff') or {}).get('not_compared') == dropped
     if dropped is None:
         assert row['groups'][0]['libraries'] == list(PYTHON_LIBS)
+        # Still SAME, but the report says which library was not checked to the end.
+        assert (row['status'], row['not_compared']) == ('same', ['apscheduler'])
+        result, out = run_main(capsys, *args[:-1])
+        assert result == 0
+        assert '  not compared after the first 3 runs: apscheduler' in out.splitlines()
+    else:
+        assert 'not_compared' not in row
 
 
 def test_first_result_stands_when_fewer_than_two_can_be_asked(monkeypatch, capsys):
@@ -159,6 +166,7 @@ def test_first_result_stands_when_fewer_than_two_can_be_asked(monkeypatch, capsy
     code, out = run_main(capsys, *args)
     assert (code, len(calls)) == (0, 3)
     assert 'SAME  0 9 * * 1-6' in out.splitlines()
+    assert '  not compared after the first 5 runs: apscheduler, celery' in out.splitlines()
 
 
 def test_node_timeout_in_the_later_search_only_drops_the_node_libraries(monkeypatch, capsys):
@@ -182,6 +190,7 @@ def test_node_timeout_in_the_later_search_only_drops_the_node_libraries(monkeypa
     assert timeouts == [30]  # one process for both expressions
     weekdays, saturday = report['expressions']
     assert weekdays['status'] == 'same' and 'later_diff' not in weekdays
+    assert weekdays['not_compared'] == node
     assert saturday['later_diff']['not_compared'] == node
     assert [group['libraries'] for group in saturday['groups']] == [['croniter', 'celery'], ['apscheduler']]
 
@@ -198,6 +207,20 @@ def test_library_that_stops_early_does_not_cause_a_difference():
                  ('0 6 * * SUN', '--from', '2027-03-13T00:00:00', '--tz', 'Australia/Lord_Howe', '--count', '2')):
         result = cli(*args)
         assert (result.returncode, result.stdout.count('SAME')) == (0, 1), result.stdout
+
+
+def test_command_and_crontab_report_what_was_not_compared(monkeypatch, capsys, tmp_path):
+    path = tmp_path / 'crontab'
+    path.write_text('0 9 * * * /x\n', encoding='utf-8')
+    original = libs.run_days
+    monkeypatch.setattr(cli_module, 'run_days', lambda *args: [
+        {name: runs for name, runs in days.items() if name != 'celery'} for days in original(*args)])
+    for source in (('0 9 * * *',), ('--crontab', str(path))):
+        code, out = run_main(capsys, *source, '--count', '1', '--libs', ','.join(PYTHON_LIBS))
+        assert code == 0
+        assert out.count('  not compared after the first run: celery\n') == 1
+        code, out = run_main(capsys, *source, '--libs', ','.join(PYTHON_LIBS), '--json')
+        assert (code, json.loads(out)['expressions'][0]['not_compared']) == (0, ['celery'])
 
 
 def test_cron_that_gives_up_early_is_left_out(tmp_path):
@@ -232,6 +255,7 @@ exports.CronTime = class {
     for libraries in ('croniter,cron', 'croniter,celery,cron'):
         code, row = run('0 9 * * *', libraries)
         assert (code, row['status'], 'later_diff' in row) == (0, 'same', False)
+        assert row['not_compared'] == ['cron']
     # The others still differ from each other.
     code, row = run('0 9 * * 1-6', 'croniter,apscheduler,cron')
     assert (code, row['later_diff']['not_compared']) == (1, ['cron'])
@@ -307,8 +331,9 @@ def test_groups_and_dates_of_several_later_differences():
 
     everyone = {name: days(1, 2, 3, 4) for name in libs.LIBRARIES}
     assert compare_later(result, everyone, start, 'UTC') is result
-    assert compare_later(result, {'celery': days(1)}, start, 'UTC') is result
-    assert compare_later(result, {}, start, 'UTC') is result
+    assert compare_later(result, {'celery': days(1)}, start, 'UTC') == {
+        **result, 'not_compared': [name for name in libs.LIBRARIES if name != 'celery']}
+    assert compare_later(result, {}, start, 'UTC') == {**result, 'not_compared': list(libs.LIBRARIES)}
     later = compare_later(result, {**everyone, 'croniter': days(1, 2, 3), 'celery': days(1, 2, 3, 4, 5),
                                    'cron': days(1, 3, 4, 6)}, start, 'UTC')
     assert [(group['libraries'], group['kind']) for group in later['groups']] == [

@@ -150,15 +150,17 @@ def needs_later_check(result, end):
 def compare_later(result, days, start, tz):
     """The result of compare_expression, or a 'differ' one if the first runs of each day in days are not all the same.
 
-    days has only the libraries that could be asked, as run_days returns them.
+    days has only the libraries that could be asked, as run_days returns them. The others are listed in
+    'not_compared', also if no difference was found: the later days are not confirmed for them.
     """
+    same = result['groups'][0]
+    not_compared = [name for name in same['libraries'] if name not in days]
     zone = ZoneInfo(tz)
     # One run per date, also where a clock change repeats a date.
     ordered = _group({name: tuple({run.astimezone(zone).date(): run for run in reversed(runs)}.values())[::-1]
                       for name, runs in days.items()})
     if len(ordered) < 2:
-        return result
-    same = result['groups'][0]
+        return {**result, 'not_compared': not_compared} if not_compared else result
     runs = [datetime.fromisoformat(run) for run in same['runs']]
     by_date = [{run.astimezone(zone).date(): run for run in reading} for reading, _ in ordered]
     groups, later = [], []
@@ -173,4 +175,4 @@ def compare_later(result, days, start, tz):
         groups.append(_row(index, names, runs, kind, zone, {}, None))
     return {**result, 'status': 'differ', 'notes': _notes(result['expr']), 'groups': groups,
             'later_diff': {'same_runs': len(runs), 'date': min(entry['date'] for entry in later), 'groups': later,
-                           'not_compared': [name for name in same['libraries'] if name not in days]}}
+                           'not_compared': not_compared}}

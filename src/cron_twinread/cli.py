@@ -163,6 +163,10 @@ def _preview(runs, tz):
     return values + (', ...' if len(runs) > 3 else '')
 
 
+def _first_runs(count):
+    return f'first {count} runs' if count > 1 else 'first run'
+
+
 def _render(report):
     lines = [f"cron-twinread {report['version']}  from {_time(report['from'], report['tz'])} {report['tz']}"
              f"  {report['count']} runs each"]
@@ -196,11 +200,14 @@ def _render(report):
                         lines.append(f'     {name}: {error}')
                 else:
                     lines.append('     ' + _preview(group['runs'], tz))
+            if expression.get('not_compared'):
+                lines.append(f"  not compared after the {_first_runs(len(group['runs']))}: "
+                             f"{', '.join(expression['not_compared'])}")
         else:
             lines.append(f"{prefix}DIFF  {shown}  {len(expression['groups'])} different readings")
             later = expression.get('later_diff')
             if later:
-                same = f"{later['same_runs']} runs" if later['same_runs'] > 1 else 'run'
+                same = _first_runs(later['same_runs'])
                 first_days = {entry['label']: entry for entry in later['groups']}
             for group in expression['groups']:
                 suffix = f"  -- {group['kind_text']}" if group['kind_text'] else ''
@@ -216,10 +223,10 @@ def _render(report):
                     if later and group['label'] in first_days:
                         entry = first_days[group['label']]
                         date = datetime.fromisoformat(entry['date']).strftime('%a %Y-%m-%d')
-                        lines.append(f"     same for the first {same}; first differs on {date}: "
+                        lines.append(f"     same for the {same}; first differs on {date}: "
                                      f"A has {_time(entry['a'], tz)}, this has {_time(entry['x'], tz)}")
             if later and later['not_compared']:
-                lines.append(f"  not compared after the first {same}: {', '.join(later['not_compared'])}")
+                lines.append(f"  not compared after the {same}: {', '.join(later['not_compared'])}")
             for note in expression['notes']:
                 lines.append('  note: ' + note['text'])
         if 'command' in expression:
