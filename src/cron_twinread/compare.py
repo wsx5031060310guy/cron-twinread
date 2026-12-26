@@ -1,6 +1,6 @@
 """Group scheduler readings and explain differences."""
 import re
-from datetime import timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .libs import LIBRARIES
@@ -77,7 +77,7 @@ def _dst_explains(a, x, first, zone):
     return aa == xx
 
 
-def _kind(a, x, first, start, zone):
+def _kind(a, x, first, start, zone, same_window=False):
     if x is None:
         return 'rejects'
     if a is None:
@@ -90,7 +90,8 @@ def _kind(a, x, first, start, zone):
         return 'dst'
     # Both were asked for the same number of runs, so the shorter one has no more
     # within the five-year search: whatever the longer one still has counts.
-    end = min(a[-1], x[-1]) if len(a) == len(x) else max(a, x, key=len)[-1]
+    # Readings that cover the same window count in full.
+    end = max(a[-1], x[-1]) if same_window else min(a[-1], x[-1]) if len(a) == len(x) else max(a, x, key=len)[-1]
     aa = {t for t in a if start < t <= end}
     xx = {t for t in x if start < t <= end}
     if xx < aa:
@@ -132,29 +133,68 @@ def _notes(expr):
     return [{'code': code, 'text': NOTE_TEXT[code]} for code in codes]
 
 
-def compare_expression(expr, readings, start, tz):
-    zone = ZoneInfo(tz)
+def _group(readings):
+    """Libraries with the same reading together, the largest group first."""
     buckets = {}
     for name in LIBRARIES:
-        if name not in readings:
-            continue
-        reading = readings[name]
-        runs = None if reading['status'] == 'rejects' else tuple(reading['runs'])
-        key = ('rejects',) if runs is None else ('ok', runs)
-        if key not in buckets:
-            buckets[key] = {'libraries': [], 'raw': runs, 'errors': {}}
-        buckets[key]['libraries'].append(name)
-        if runs is None:
-            buckets[key]['errors'][name] = reading['error']
-    ordered = sorted(buckets.values(), key=lambda b: (-len(b['libraries']), LIBRARIES.index(b['libraries'][0])))
+        if name in readings:
+            buckets.setdefault(readings[name], []).append(name)
+    return sorted(buckets.items(), key=lambda bucket: (-len(bucket[1]), LIBRARIES.index(bucket[1][0])))
+
+
+def _row(index, names, runs, kind, zone, errors, first):
+    return {'label': chr(65 + index), 'libraries': names, 'kind': kind, 'kind_text': KIND_TEXT[kind] if kind else None,
+            'runs': None if runs is None else [_iso(t, zone) for t in runs], 'errors': errors, 'first_diff': first}
+
+
+def compare_expression(expr, readings, start, tz):
+    zone = ZoneInfo(tz)
+    ordered = _group({name: None if reading['status'] == 'rejects' else tuple(reading['runs'])
+                      for name, reading in readings.items()})
     groups = []
-    for index, bucket in enumerate(ordered):
-        runs = bucket['raw']
-        first = None if index == 0 else _first_diff(ordered[0]['raw'], runs, zone)
-        kind = None if index == 0 else _kind(ordered[0]['raw'], runs, first, start, zone)
-        groups.append({'label': chr(65 + index), 'libraries': bucket['libraries'],
-                       'kind': kind, 'kind_text': KIND_TEXT[kind] if kind else None,
-                       'runs': None if runs is None else [_iso(t, zone) for t in runs],
-                       'errors': bucket['errors'], 'first_diff': first})
+    for index, (runs, names) in enumerate(ordered):
+        first = None if index == 0 else _first_diff(ordered[0][0], runs, zone)
+        kind = None if index == 0 else _kind(ordered[0][0], runs, first, start, zone)
+        errors = {name: readings[name]['error'] for name in names} if runs is None else {}
+        groups.append(_row(index, names, runs, kind, zone, errors, first))
     status = 'same' if len(groups) <= 1 else 'differ'
     return {'expr': expr, 'status': status, 'notes': _notes(expr) if status == 'differ' else [], 'groups': groups}
+
+
+def needs_later_check(result, end):
+    """Whether two or more libraries agree on runs that stop before end, so that a later one can still differ."""
+    if result['status'] != 'same' or not result['groups']:
+        return False
+    group = result['groups'][0]
+    return len(group['libraries']) >= 2 and bool(group['runs']) and datetime.fromisoformat(group['runs'][-1]) < end
+
+
+def compare_later(result, days, start, tz):
+    """The result of compare_expression, or a 'differ' one if the first runs of each day in days are not all the same.
+
+    days has only the libraries that could be asked, as run_days returns them. The others are listed in
+    'not_compared', also if no difference was found: the later days are not confirmed for them.
+    """
+    same = result['groups'][0]
+    not_compared = [name for name in same['libraries'] if name not in days]
+    zone = ZoneInfo(tz)
+    # One run per date, also where a clock change repeats a date.
+    ordered = _group({name: tuple({run.astimezone(zone).date(): run for run in reversed(runs)}.values())[::-1]
+                      for name, runs in days.items()})
+    if len(ordered) < 2:
+        return {**result, 'not_compared': not_compared} if not_compared else result
+    runs = [datetime.fromisoformat(run) for run in same['runs']]
+    by_date = [{run.astimezone(zone).date(): run for run in reading} for reading, _ in ordered]
+    groups, later = [], []
+    for index, (reading, names) in enumerate(ordered):
+        kind = None
+        if index:
+            a, x = by_date[0], by_date[index]
+            date = min(date for date in a.keys() | x.keys() if a.get(date) != x.get(date))
+            later.append({'label': chr(65 + index), 'date': date.isoformat(),
+                          'a': _iso(a.get(date), zone), 'x': _iso(x.get(date), zone)})
+            kind = _kind(ordered[0][0], reading, _first_diff(ordered[0][0], reading, zone), start, zone, same_window=True)
+        groups.append(_row(index, names, runs, kind, zone, {}, None))
+    return {**result, 'status': 'differ', 'notes': _notes(result['expr']), 'groups': groups,
+            'later_diff': {'same_runs': len(runs), 'date': min(entry['date'] for entry in later), 'groups': later,
+                           'not_compared': not_compared}}

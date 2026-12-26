@@ -65,6 +65,25 @@ DIFF  0 9 * * 1-5  2 different readings
 1 of 1 expressions read differently.
 ```
 
+Libraries can also agree on every listed run and differ a few days later. If the first runs (5 by default) are all the same, the first run of each day is compared for 35 more days. This needs a version newer than 0.3.1; 0.3.1 and earlier print `SAME` here. (The output below comes from the unreleased code, which still calls itself 0.3.1.)
+
+```console
+$ cron-twinread '*/30 9-17 * * 1-5' --from 2026-12-01T00:00:00Z
+cron-twinread 0.3.1  from Tue 2026-12-01 00:00 UTC  5 runs each
+read by: croniter 7.0.0, apscheduler 3.11.3, celery 5.7.0, cron-parser 5.10.7, croner 11.1.0, cron 4.4.2
+skipped: none
+
+DIFF  */30 9-17 * * 1-5  2 different readings
+  A  croniter, celery, cron-parser, croner, cron
+     Tue 2026-12-01 09:00, Tue 2026-12-01 09:30, Tue 2026-12-01 10:00, ...
+  B  apscheduler  -- runs at different times
+     Tue 2026-12-01 09:00, Tue 2026-12-01 09:30, Tue 2026-12-01 10:00, ...
+     same for the first 5 runs; first differs on Sat 2026-12-05: A has nothing, this has Sat 2026-12-05 09:00
+  note: day-of-week uses numbers: classic cron reads 0 and 7 as Sunday, some libraries count from Monday or reject 7
+
+1 of 1 expressions read differently.
+```
+
 ```console
 $ cron-twinread '30 2 * * *' --tz America/New_York --from 2027-03-13T00:00:00-05:00
 cron-twinread 0.3.1  from Sat 2027-03-13 00:00-05:00 America/New_York  5 runs each
@@ -80,6 +99,16 @@ DIFF  30 2 * * *  2 different readings
 
 1 of 1 expressions read differently.
 ```
+
+## What SAME means
+
+`SAME` means that the libraries agree on the first `--count` runs, and on the first run of every local date from the start date through 35 days after it. That covers every weekday and the end of a month, so the result for numeric weekdays no longer depends on the day you run it. It is not a proof that they always agree. Not covered:
+
+- **Differences that start more than 35 days later**, such as a DST change in half a year or February 29. Check those yourself with a `--from` shortly before that date, for example `--from 2027-03-13T00:00:00 --tz America/New_York`.
+- **Differences later on the same day**, after its first run. In the hour that a DST change repeats, some libraries run twice; use a `--from` on that day to see it.
+- **A library that fails, times out or stops early in the second comparison.** It is left out of it and cannot cause a `DIFF`. If fewer than two libraries remain, the result of the first runs stands. The report names every library that was left out, also under `SAME`: `not compared after the first 5 runs: croner` in text, `not_compared` in JSON. For those libraries, `SAME` only covers the first runs, and the exit code is still 0, so a check that needs the full 35 days should also look for `not_compared`.
+
+This check also needs a version newer than 0.3.1. In 0.3.1 and earlier, `SAME` only covers the first `--count` runs. A check in CI that passed with those versions can exit with code 1 after the upgrade; the difference was already there.
 
 ## Check a crontab file
 
@@ -194,9 +223,9 @@ cron-twinread --crontab PATH [--system] [--show-commands] [OPTION ...]
 | `--show-commands` | Include the commands of the `--crontab` file in the report (and the user names, with `--system`). They can contain passwords. |
 | `--from ISO8601` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
 | `--tz NAME` | IANA time zone the schedule runs in. Default `UTC`. |
-| `--count N` | Runs to compute per library, 1 to 20. Default 5. A library lists fewer when it has no more within five years of the start. |
+| `--count N` | Runs to compute and list per library, 1 to 20. Default 5. If they are all the same, the next 35 days are checked too; see [What SAME means](#what-same-means). A library lists fewer when it has no more within five years of the start. |
 | `--libs LIST` | Comma-separated subset of `croniter,apscheduler,celery,cron-parser,croner,cron`. Defaults to all six. Names are case-sensitive; spaces around them and repeated names are ignored, and the report always uses this order. |
-| `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. With `--crontab`, each expression also has `line`, `source` (the schedule as written) and `tz`; `summary` has `schedules`, `skipped_lines` and `malformed_lines`; and `crontab` has the details. |
+| `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. An expression that only differs after the listed runs also has `later_diff`, with the first date that differs, and one that looks the same has `not_compared` if a library could not be checked for the 35 days (neither is in 0.3.1). Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. With `--crontab`, each expression also has `line`, `source` (the schedule as written) and `tz`; `summary` has `schedules`, `skipped_lines` and `malformed_lines`; and `crontab` has the details. |
 | `--install-js` | Install the pinned Node libraries into the cache using npm. Can be run without an expression; with expressions, it installs first and then compares. The npm command and its output go to stderr. |
 | `--version` | Print `cron-twinread 0.3.1` and exit. |
 | `-h`, `--help` | Show usage and option descriptions. |
@@ -214,8 +243,8 @@ Runs are compared as UTC instants and shown in `--tz`. Library versions are prin
 
 | Exit code | Meaning |
 |---|---|
-| 0 | At least two libraries ran, and every expression got one reading; also `--help`, `--version`, and a successful `--install-js` without expressions |
-| 1 | At least one expression was read differently |
+| 0 | At least two libraries ran, and every expression got one reading, also in the [35 days](#what-same-means) after the start, except for libraries listed as not compared; also `--help`, `--version`, and a successful `--install-js` without expressions |
+| 1 | At least one expression was read differently, in the first runs or in the 35 days after the start |
 | 2 | Fewer than two libraries were available; text output says `INCONCLUSIVE`, and JSON `expressions` is empty (`summary.expressions` still counts the inputs) |
 | 3 | Bad arguments, or `--install-js` failed; with `--crontab`, also a malformed line (the other lines are still reported), an unknown `CRON_TZ`, or no schedule at all |
 

@@ -2,7 +2,7 @@
 
 ## One-liner
 
-Pass the same cron expression to the scheduling libraries actually used in Python and Node, compute the next N run times from the same starting point for each, group them to show which libraries interpret it differently and which reject it outright, and explain how they differ (e.g., "skips runs A has", "differs around a DST change").
+Pass the same cron expression to the scheduling libraries actually used in Python and Node, compute the next N run times from the same starting point for each (and, if those are all the same, the first run of each day for 35 more days), group them to show which libraries interpret it differently and which reject it outright, and explain how they differ (e.g., "skips runs A has", "differs around a DST change").
 
 Users: teams whose schedules are written for one library and actually run on another (Airflow uses croniter, BullMQ uses cron-parser, Celery beat, APScheduler), as well as the coding agents writing schedules for them.
 
@@ -16,7 +16,7 @@ Users: teams whose schedules are written for one library and actually run on ano
   - `--show-commands`: include commands in the `--crontab` report.
   - `--from ISO8601`: starting point. If no timezone is specified, treat it as local time in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Defaults to the current time (UTC, seconds truncated). Supported UTC years are 0002–9993.
   - `--tz NAME`: IANA timezone name, default `UTC`.
-  - `--count N`: number of runs to compute per library, 1–20, default 5.
+  - `--count N`: number of runs to compute per library, 1–20, default 5. If these runs are all the same, later days are compared too; see "Later days".
   - `--libs LIST`: comma-separated, run only the specified libraries; default all six.
   - `--json`: print the JSON report instead of text.
   - `--install-js`: install the Node libraries into the cache directory (see below).
@@ -75,10 +75,10 @@ Each available library returns one result per expression:
 
 ### Node side
 
-- Spawn only one `node js_runner.js` subprocess per invocation (without using a shell). Pass JSON over stdin: start time in milliseconds, timezone, count, list of expressions, libraries to run, and search paths. Read JSON from stdout: each library's version and path (or reason if not found), plus each expression's `runs` (in milliseconds) or `error`.
+- Spawn only one `node js_runner.js` subprocess per comparison and time zone (without using a shell): one for the first N runs, and one for the later days of all expressions that need them, never one per day or per expression. Pass JSON over stdin: start time in milliseconds, timezone, count, list of expressions, libraries to run, and search paths. Read JSON from stdout: each library's version and path (or reason if not found), plus each expression's `runs` (in milliseconds) or `error`.
 - Library resolution: `require.resolve(name, {paths: [process.cwd(), cacheDir]})`. **The current directory takes precedence**, because the versions installed in the user's project are the ones they actually run. Determine the version by walking up from the resolved file to the first `package.json` whose `name` matches the library name. Tests must be able to point the search path to `tests/`.
 - If `node` is not found: all three Node libraries are skipped with reason `node not found`. If a specific library is not found: reason `not installed (run cron-twinread --install-js, or run from a project that has it)`.
-- Subprocess timeout is 30 seconds; on timeout, all three are skipped with reason `node timed out`.
+- Subprocess timeout is 30 seconds; on timeout, all three are skipped with reason `node timed out`. For later days the request has `dayStarts` (the starts of the local dates, in milliseconds) instead of `count`; the timeout is the same, and each library stops after 9 seconds so that a slow one does not use up the time of the others.
 
 ### `--install-js`
 
@@ -124,7 +124,7 @@ Each expression is compared independently, considering only available libraries 
 | `more_runs` | within the window, a's timestamps are a proper subset of x's | runs at times A does not |
 | `different_times` | none of the above hold | runs at different times |
 
-"First differing timestamp": when both sides have runs, the first index `i` where `a[i] != x[i]`; if one side runs out first, record that slot as `null`. In the report, every non-A group where both sides have runs must include `first_diff: {index, a, x}`.
+"First differing timestamp": when both sides have runs, the first index `i` where `a[i] != x[i]`; if one side runs out first, record that slot as `null`. In the report, every non-A group where both sides have runs must include `first_diff: {index, a, x}`, unless the difference is only in `later_diff` (see "Later days").
 
 5. **Notes**: attached only when `differ`, inspecting only the literal expression, checked only for 5-field expressions (except `six_fields`, `extended_syntax`, `wrapping_range` and `@` aliases), in the order below:
 
@@ -137,11 +137,36 @@ Each expression is compared independently, considering only available libraries 
 | `extended_syntax` | 5 or 6 fields, any field contains `?`, `#`, `L` or `W` (case-insensitive), not counting the letters of month and weekday names | L, W, # and ? are extensions; not every library accepts them, and some ignore them after a name |
 | `wrapping_range` | 5 or 6 fields, an item in any comma-separated list is a range `a-b` or `a-b/n` of numbers or names whose end is not after its start (Sunday is 0 as a name), or which starts with `SUN` | a range ends at or before its start (22-2, FRI-MON, 5-5) or starts at SUN: some libraries wrap around, others reject it |
 
+### Later days
+
+Added after 0.3.1. The first N runs can all be the same although the expression is read differently: `0 9 * * 1-6` from a Tuesday only differs on Sunday.
+
+1. **When**: status is `same`, at least two libraries are in the group, and they have runs, the last of which is before the end of the window. Otherwise nothing more is computed.
+2. **Window**: the local dates (in the time zone of the expression) from the date of the starting point through 35 days after it. Every date starts at its real local midnight: the first instant with that date, also where a DST change skips 00:00. It is never the previous one plus 24 hours.
+3. **Reading**: the first run on each local date in the window, at most one per date. The search continues from the run just found, as a scheduler does; if that gives another run on the same date, it jumps to one second before the next date. The number of searches therefore does not depend on how often the schedule runs.
+4. **Left out**: a library that raises an error, times out, stops moving forward or stops early (croner after the year 2999, cron-parser with `loop limit exceeded`, cron when it finds no run in 8 years) is left out for that expression. It never causes a difference. With fewer than two libraries left, the result of the first N runs stands. A library that was left out is always named in the report, whatever the result.
+5. **Result**: if the readings are all the same and no library was left out, the report is exactly what it is without this check. If they are the same (or fewer than two are left) but libraries were left out, status stays `same` and the exit code does not change, but the expression gets `"not_compared": [<names>]` in standard order: the later days are not confirmed for them. Otherwise status is `differ` and the exit code 1. Groups, their order and the kinds follow the rules above, applied to these readings; as they cover the same window, `fewer_runs` and `more_runs` look at all of it. `runs` still has the first N runs, and `first_diff` is `null`, because no listed run differs. The difference is in `later_diff`:
+
+```json
+"later_diff": {
+  "same_runs": 5, "date": "2026-12-06",
+  "groups": [{"label": "B", "date": "2026-12-06", "a": null, "x": "2026-12-06T09:00:00+00:00"}],
+  "not_compared": []
+}
+```
+
+- `same_runs`: how many first runs are the same. `date`: the first local date on which any group differs from group A.
+- `groups`: for each group except A, its first date that differs from A, with the first run of A (`a`) and of this group (`x`) on that date, or `null` for no run.
+- `not_compared`: the libraries that were left out; they are in no group.
+- The field only exists when the difference was found this way. The `not_compared` next to `status` only exists when status is `same` and a library was left out.
+
+Differences after the window (a DST change in half a year, February 29) and differences between later runs of one date (the second run in a repeated hour) are not found. The README says so.
+
 ## Exit Codes
 
 | Code | Meaning |
 |---|---|
-| 0 | At least 2 libraries available, every expression is `same` (all rejecting also counts as same); also `--help`, `--version`, and a successful `--install-js` without expressions |
+| 0 | At least 2 libraries available, every expression is `same`, also in the later days for the libraries not listed in `not_compared` (all rejecting also counts as same); also `--help`, `--version`, and a successful `--install-js` without expressions |
 | 1 | At least 2 libraries available, at least one expression is `differ` |
 | 2 | Fewer than 2 libraries available, cannot compare |
 | 3 | Argument error: no expressions (and no `--install-js`), unreadable `--file` or `--crontab`, a crontab with a malformed line, an unknown `CRON_TZ` or no schedule, invalid `--from` format, nonexistent local time or unsupported year, nonexistent timezone, unrecognized name in `--libs`, `--count` out of range, or `--install-js` failed. argparse errors must also exit with 3, not 2 |
@@ -174,6 +199,7 @@ SAME  0 9 * * MON-FRI
 - Time format: `%a %Y-%m-%d %H:%M`; append `:%S` when seconds are non-zero; when `--tz` is not `UTC`, also append the UTC offset in `+HH:MM` format (e.g., `Sun 2027-03-14 03:30-04:00`), or `+HH:MM:SS` when the offset has non-zero seconds (historical local mean time, e.g., `+09:18:59` for Asia/Tokyo before 1888).
 - List at most the first 3 runs per group, appending `, ...` if there are more; print `(no runs)` for an empty list.
 - For groups with `first_diff`, add a line below the run times: `first differs at run N: A has <a>, this has <x>` (where N is index plus 1; `null` is printed as `nothing`). This line must always be printed, because differences often appear only after the 3rd run: in practice, `0 9 * * 1-5` in APScheduler matches the other libraries for the first 4 runs and only turns into Saturday on the 5th.
+- When only a later day differs, that line is instead `same for the first N runs; first differs on <date>: A has <a>, this has <x>`, with the date as `Sun 2026-12-06` (`same for the first run` when only one was computed). Libraries that were left out follow after the groups, or after the runs of a `SAME` expression: `  not compared after the first N runs: <names>` (`first run` when only one was computed).
 - Rejecting groups do not list run times; instead, print one line per library: `     <name>: <error>`.
 - `skipped:` merges library names sharing the same reason with commas and displays them as `names — reason`, separating different reasons with semicolons. When Node libraries are not installed, shorten it to `cron-parser, croner, cron — not installed; run: cron-twinread --install-js` without repeating the install hint; if nothing is skipped, print `none`. In JSON, keep the full original `reason`.
 - Print the expression verbatim after `DIFF`/`SAME`.
@@ -216,6 +242,7 @@ SAME  0 9 * * MON-FRI
 - `tests/test_compare.py`: test grouping, group ordering, every difference kind, `first_diff`, and every note using synthetic data.
 - `tests/test_cli.py`: exit codes 0, 1, 2, 3; verbatim comparison of text output for `0 0 1 * MON` (excluding the versions line); JSON structure; invalid `--libs` name, invalid timezone, and `--count 0` all returning 3; `--from` without a timezone using `--tz`.
 - `tests/test_crontab.py`: crontab parsing, time zones, exit codes, and that commands are not printed. `tests/cli_baseline.json` holds output recorded with 0.3.1; expressions and `--file` must keep producing it byte for byte.
+- `tests/test_later_differences.py`: later days: the result does not depend on the start date or the input mode, libraries that fail are left out, and dates start at the real local midnight.
 - CI (`.github/workflows/test.yml`): `ubuntu-24.04`, Python 3.11 and 3.13, Node 24, `npm ci --prefix tests --ignore-scripts`, `uv run pytest -q -rs`. All libraries are installed in this environment, so there should be no skips.
 - Publishing (`.github/workflows/publish.yml`): on GitHub release publication, upload to PyPI using Trusted Publishing (environment `pypi`, `id-token: write`), running tests before uploading. Use these exact Actions versions: `actions/checkout@v7.0.1`, `actions/setup-node@v7.2.0`, `astral-sh/setup-uv@v10.4.2`, `pypa/gh-action-pypi-publish@v1.14.3`.
 

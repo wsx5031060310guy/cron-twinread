@@ -10,9 +10,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from . import __version__
-from .compare import compare_expression
+from .compare import compare_expression, compare_later, needs_later_check
 from .crontab import is_system_path, parse_crontab, read_crontab
-from .libs import LIBRARIES, NOT_INSTALLED, install_js, run_libraries
+from .libs import LIBRARIES, NOT_INSTALLED, day_starts, install_js, run_days, run_libraries
 
 
 class Parser(argparse.ArgumentParser):
@@ -129,6 +129,18 @@ def _run_crontab(entries, start, tz, count, selected):
     return merged
 
 
+def _check_later_days(expressions, start, tz, selected):
+    """Compare the expressions that look the same again, with the first run of each of the next days."""
+    for zone in dict.fromkeys(row.get('tz', tz) for row in expressions):
+        end = day_starts(start, zone)[-1]
+        indexes = [i for i, row in enumerate(expressions) if row.get('tz', tz) == zone and needs_later_check(row, end)]
+        if not indexes:
+            continue
+        found = run_days([expressions[i]['expr'] for i in indexes], start, zone, selected)
+        for index, days in zip(indexes, found):
+            expressions[index] = compare_later(expressions[index], days, start, zone)
+
+
 def _time(value, tz):
     if value is None:
         return 'nothing'
@@ -149,6 +161,10 @@ def _preview(runs, tz):
         return '(no runs)'
     values = ', '.join(_time(run, tz) for run in runs[:3])
     return values + (', ...' if len(runs) > 3 else '')
+
+
+def _first_runs(count):
+    return f'first {count} runs' if count > 1 else 'first run'
 
 
 def _render(report):
@@ -184,8 +200,15 @@ def _render(report):
                         lines.append(f'     {name}: {error}')
                 else:
                     lines.append('     ' + _preview(group['runs'], tz))
+            if expression.get('not_compared'):
+                lines.append(f"  not compared after the {_first_runs(len(group['runs']))}: "
+                             f"{', '.join(expression['not_compared'])}")
         else:
             lines.append(f"{prefix}DIFF  {shown}  {len(expression['groups'])} different readings")
+            later = expression.get('later_diff')
+            if later:
+                same = _first_runs(later['same_runs'])
+                first_days = {entry['label']: entry for entry in later['groups']}
             for group in expression['groups']:
                 suffix = f"  -- {group['kind_text']}" if group['kind_text'] else ''
                 lines.append(f"  {group['label']}  {', '.join(group['libraries'])}{suffix}")
@@ -197,6 +220,13 @@ def _render(report):
                     first = group['first_diff']
                     if first:
                         lines.append(f"     first differs at run {first['index'] + 1}: A has {_time(first['a'], tz)}, this has {_time(first['x'], tz)}")
+                    if later and group['label'] in first_days:
+                        entry = first_days[group['label']]
+                        date = datetime.fromisoformat(entry['date']).strftime('%a %Y-%m-%d')
+                        lines.append(f"     same for the {same}; first differs on {date}: "
+                                     f"A has {_time(entry['a'], tz)}, this has {_time(entry['x'], tz)}")
+            if later and later['not_compared']:
+                lines.append(f"  not compared after the {same}: {', '.join(later['not_compared'])}")
             for note in expression['notes']:
                 lines.append('  note: ' + note['text'])
         if 'command' in expression:
@@ -308,6 +338,7 @@ def main(argv=None):
         if args.show_commands:
             row.update({'user': entry['user']} if args.system else {}, command=entry['command'])
         expressions.append(row)
+    _check_later_days(expressions, start, args.tz, [lib['name'] for lib in libraries if lib['status'] == 'ok'])
     available = sum(entry['status'] == 'ok' for entry in results.values())
     differ = sum(e['status'] == 'differ' for e in expressions)
     exit_code = 2 if available < 2 else 1 if differ else 0
