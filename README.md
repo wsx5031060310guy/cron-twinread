@@ -222,7 +222,7 @@ cron-twinread --crontab PATH [--system] [--show-commands] [OPTION ...]
 | `--system` | The `--crontab` file is in the `/etc/crontab` format, with a user name before the command. |
 | `--show-commands` | Include the commands of the `--crontab` file in the report (and the user names, with `--system`). They can contain passwords. |
 | `--from ISO8601` | Start instant. Defaults to now (UTC, rounded down to the minute). A timestamp without an offset is read in `--tz`. A timestamp without an offset in a DST gap exits with code 3; a repeated local time uses its first occurrence. Supported UTC years are 0002–9993 so the five-year search stays within the datetime range. |
-| `--tz NAME` | IANA time zone the schedule runs in. Default `UTC`. |
+| `--tz NAME` | IANA time zone the schedule runs in. Default `UTC`. The name must be recognized by Python's `zoneinfo` and, when Node is installed, Node's `Intl`. Fractional-hour offsets such as `Asia/Kolkata` (+05:30), `Asia/Kathmandu` (+05:45) and `Australia/Lord_Howe` (+10:30/+11:00) are supported. |
 | `--count N` | Runs to compute and list per library, 1 to 20. Default 5. If they are all the same, the next 35 days are checked too; see [What SAME means](#what-same-means). A library lists fewer when it has no more within five years of the start. |
 | `--libs LIST` | Comma-separated subset of `croniter,apscheduler,celery,cron-parser,croner,cron`. Defaults to all six. Names are case-sensitive; spaces around them and repeated names are ignored, and the report always uses this order. |
 | `--json` | Machine-readable, indented UTF-8 report: every run, every error message, the first difference and a difference type per group. An expression that only differs after the listed runs also has `later_diff`, with the first date that differs, and one that looks the same has `not_compared` if a library could not be checked for the 35 days (neither is in 0.3.1). Non-ASCII text is emitted directly; `summary.exit_code` matches the process exit code. With `--crontab`, each expression also has `line`, `source` (the schedule as written) and `tz`; `summary` has `schedules`, `skipped_lines` and `malformed_lines`; and `crontab` has the details. |
@@ -240,6 +240,8 @@ is not an integer, a run without any expression, and `--crontab` combined with `
 `croniter,apscheduler,celery,cron-parser,croner,cron`; an unknown name reports that name and the available choices.
 
 Runs are compared as UTC instants and shown in `--tz`. Library versions are printed every time, because an upgrade can change the result. A library that rejects an expression counts as one more reading, so if all six reject it, they agree.
+
+The report also keeps the local offset across year boundaries: a Sydney midnight run on 2027-01-01 appears as `2027-01-01T00:00:00+11:00` in JSON, although its UTC instant is 2026-12-31T13:00:00Z. Southern Hemisphere DST changes occur in October and April; during Sydney's repeated April hour, libraries may report different numbers of runs. Lord Howe changes its offset by 30 minutes, so a skipped or repeated interval there is 30 minutes rather than an hour.
 
 | Exit code | Meaning |
 |---|---|
